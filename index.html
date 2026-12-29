@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Botanical Garden</title>
+<meta name="claude:search" content="A generative musical instrument for iPad in the form of a botanical garden drawn in ASCII characters. A synthetic ensemble plays into a stream where time flows to the right. Seven plant species drink short cuttings from the stream and play them as micro-loops, stutters, grains, freezes and spectral blooms. Records postcards of 60 to 90 seconds as WAV and video. Granular synth, microsound, ambient botanica, micro-looper, DAW.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Botanical Garden">
+<meta name="theme-color" content="#dbe6c9">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="garden" aria-label="The garden: sound streams from left to right and the plants drink from it"></canvas>
+
+<header id="top">
+  <div class="row r1">
+    <nav id="tabs" aria-label="Pages"></nav>
+    <button id="auto" class="b" aria-pressed="true">Self-seeding</button>
+    <button id="play" class="b">Play</button>
+    <span class="sp"></span>
+    <div class="sl mini" id="s-trans"></div>
+    <button id="night" class="b" aria-pressed="false">Night</button>
+    <button id="help" class="b" aria-label="Help">?</button>
+  </div>
+  <div class="row r2">
+    <h1>Botanical Garden</h1>
+    <p id="meta"></p>
+    <span class="sp"></span>
+    <button id="seed" class="b">New seed</button>
+    <div class="seg" id="len" role="group" aria-label="Length of the postcard"></div>
+    <div class="seg" id="film" role="group" aria-label="Video"></div>
+    <button id="rec" class="b rec">Record</button>
+  </div>
+</header>
+
+<main id="main">
+  <section id="p-garden"><aside id="insp" class="panel" hidden></aside><button id="start">Let the water in</button></section>
+  <section id="p-source" class="panel full" hidden></section>
+  <section id="p-plants" class="panel full" hidden></section>
+  <section id="p-climate" class="panel full" hidden></section>
+  <section id="p-herbarium" class="panel full" hidden></section>
+</main>
+
+<video id="cam" playsinline muted hidden></video>
+<footer id="macros"></footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="info"></dialog>
+
+<script src="js/engine.js"></script>
+<script src="js/garden.js"></script>
+<script src="js/recorder.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

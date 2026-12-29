@@ -1,0 +1,326 @@
+/* Botanical Garden – the interface. */
+(function () {
+'use strict';
+const E = window.GardenEngine, $ = id => document.getElementById(id);
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const SCALES = ['minor pentatonic', 'major pentatonic', 'dorian', 'lydian', 'open'];
+const VOICES = [['Piano', 'muted with felt'], ['String', 'plucked, like a harp'], ['Kalimba', 'metal tines on wood'], ['Flute', 'breath, long notes'], ['Mixed', 'the whole ensemble']];
+const TYPES = ['Vine', 'Bamboo', 'Dandelion', 'Water lily', 'Fern', 'Moss', 'Orchid'];
+const HABIT = ['Micro-loop. Winds around the same cutting.', 'Stutter. One joint for every repeat.', 'Grains. Scatters the cutting on the wind.', 'Freeze. Floats and holds the note.', 'Tape. Unrolls the cutting backwards, or stops it.', 'Clicks. Crackle a few milliseconds long.', 'Spectral. The partials of the cutting open one by one.'];
+const PAGES = [['garden', 'Garden'], ['source', 'Source'], ['plants', 'Plants'], ['climate', 'Climate'], ['herbarium', 'Herbarium']];
+const LENS = [[60, '1:00'], [75, '1:15'], [90, '1:30'], [0, 'Free']];
+const FILM = [['off', 'Audio'], ['garden', '+ garden'], ['camera', '+ camera']];
+const pct = v => Math.round(v * 100) + '', clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const el = (tag, props, ...kids) => { const n = document.createElement(tag); for (const k in props || {}) { if (k === 'class') n.className = props[k]; else if (k.startsWith('on')) n.addEventListener(k.slice(2), props[k]); else if (k in n && k !== 'role') n[k] = props[k]; else n.setAttribute(k, props[k]); } n.append(...kids.filter(k => k != null)); return n; };
+
+/* ----- state ----- */
+const KEY = 'botanical-garden-1';
+let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, p: null }, saved, { film: 'off', page: 'garden' });
+// Settings saved by the first, Swedish version keep working.
+const OLD = { regn: 'rain', strom: 'stream', klipp: 'cutting', vaxt: 'growth', vind: 'wind', kretslopp: 'cycle', svaj: 'sway', dis: 'mist', eko: 'echo', host: 'autumn', volym: 'volume', natur: 'nature', vandring: 'wander', direkt: 'direct', slang: 'swing', ton: 'light' };
+if (S.p) for (const k in OLD) if (k in S.p) { S.p[OLD[k]] = S.p[k]; delete S.p[k]; }
+S.p = Object.assign({}, E.DEFAULTS, S.p || E.seedling(S.seed));
+let saveT; const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
+const live = { plants: [], heads: [], sel: null, playing: false, clk: 1, arc: 0, level: 0, step: 0, touches: new Map() };
+
+/* ----- audio ----- */
+let ctx = null, node = null, send = () => {}, video = null, out = null, engineLocal = null;
+let recState = null;
+const tape = new Rec.Tape();
+const garden = new Garden($('garden'));
+
+async function audio() {
+  if (ctx) { if (ctx.state !== 'running') await ctx.resume(); return; }
+  if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch (e) {}  // audible even when the iPad is muted
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 });
+  const resumed = ctx.resume();
+  out = ctx.createGain(); out.connect(ctx.destination);
+  try {
+    if (!ctx.audioWorklet) throw 0;
+    try { await ctx.audioWorklet.addModule('js/engine.js'); }
+    catch (e) { const src = await (await fetch('js/engine.js')).text(); await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); }
+    node = new AudioWorkletNode(ctx, 'garden', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { seed: S.seed } });
+    node.port.onmessage = e => receive(e.data); send = m => node.port.postMessage(m);
+    node.onprocessorerror = () => toast('The sound engine stopped. Reload the page.');
+  } catch (e) {                                   // fallback: the same engine on the main thread
+    const eng = engineLocal = new E(ctx.sampleRate, S.seed); node = ctx.createScriptProcessor(2048, 0, 2);
+    eng.recOut = (l, r, end) => receive(end ? { rec: 'end' } : { rec: 'data', l, r });
+    node.onaudioprocess = ev => { eng.process(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), 2048); receive({ s: eng.snapshot() }); };
+    send = m => { if (m.k === 'rec' && m.time) m.at = eng.pos + Math.max(0, Math.round((m.time - ctx.currentTime) * ctx.sampleRate)); eng.message(m); };
+  }
+  node.connect(out); garden.colSec = 1024 / ctx.sampleRate;
+  try { video = new Rec.Video(ctx, garden); out.connect(video.dest); } catch (e) { video = null; }
+  send({ k: 'params', values: S.p }); send({ k: 'seed', seed: S.seed }); send({ k: 'auto', on: S.auto }); send({ k: 'arc', seconds: S.len || 75 });
+  await resumed;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume(); });
+
+function receive(m) {
+  if (m.rec === 'data') { if (recState) { recState.chunks.push([m.l, m.r]); recState.n += m.l.length; } return; }
+  if (m.rec === 'end') { finishRec(); return; }
+  const s = m.s; garden.push(s.env);
+  for (let i = 0; i < s.hits.length; i += 2) garden.hit(s.hits[i], s.hits[i + 1]);
+  for (let i = 0; i < s.notes.length; i += 2) { const n = Math.round(s.notes[i]); garden.note(NOTES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1), s.notes[i + 1], n); }
+  live.level = Math.max(live.level * 0.8, s.level); live.clk = s.clk; live.heads = s.heads; live.arc = s.arc;
+  if (s.playing !== live.playing) { live.playing = s.playing; paintTop(); }
+  if (s.plants) { live.plants = s.plants; if (live.sel && !s.plants.some(e => e.id === live.sel)) live.sel = null; paintPlants(); }
+}
+const setP = (name, value) => { S.p[name] = value; send({ k: 'param', name, value }); persist(); };
+
+/* ----- sliders ----- */
+const sliders = [];
+function slider(root, o) {                        // o: name, get, set, min, max, step, fmt, note
+  const min = o.min || 0, max = o.max == null ? 1 : o.max, fmt = o.fmt || pct;
+  root.classList.add('sl'); if (o.note) root.classList.add('note');
+  Object.entries({ role: 'slider', tabindex: 0, 'aria-label': o.name, 'aria-valuemin': min, 'aria-valuemax': max }).forEach(([k, v]) => root.setAttribute(k, v));
+  const val = el('output'), bar = el('i'); root.replaceChildren(el('span', {}, o.name), val, bar, o.note ? el('small', {}, o.note) : '');
+  const paint = () => { const v = o.get(); bar.style.setProperty('--f', clamp((v - min) / (max - min), 0, 1)); val.textContent = fmt(v); root.setAttribute('aria-valuenow', v); root.setAttribute('aria-valuetext', fmt(v)); };
+  const put = v => { if (o.step) v = Math.round(v / o.step) * o.step; o.set(clamp(v, min, max)); paint(); };
+  let d = null;
+  root.addEventListener('pointerdown', e => { root.setPointerCapture(e.pointerId); const b = bar.getBoundingClientRect(); d = { x: e.clientX, v: o.get(), w: b.width, id: e.pointerId, moved: false, left: b.left }; root.classList.add('drag'); });
+  root.addEventListener('pointermove', e => { if (!d || d.id !== e.pointerId) return; if (Math.abs(e.clientX - d.x) > 3) d.moved = true; if (d.moved) put(d.v + (e.clientX - d.x) / d.w * (max - min)); });
+  const end = e => { if (!d) return; if (!d.moved && e.type === 'pointerup') put(min + clamp((e.clientX - d.left) / d.w, 0, 1) * (max - min)); d = null; root.classList.remove('drag'); };
+  root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end);
+  root.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); e.stopPropagation(); put(o.get() + k * (o.step || (max - min) / 50)); } });
+  root.paint = paint; paint(); return root;
+}
+const clockName = v => ['1/8', '1/6', '1/4', '1/3', '3/8', '1/2', '2/3', '3/4', '1/1'][Math.round(v * 8)];
+const cuttingName = v => Math.round(16 * Math.pow(42, clamp(v * 0.75 + 0.125, 0, 1))) + ' ms';
+const PARAMS = {
+  tempo: { name: 'Tempo', min: 40, max: 140, step: 1, fmt: v => Math.round(v) + '' },
+  rain: { name: 'Rain' }, cutting: { name: 'Cutting', fmt: cuttingName, note: 'How long a cutting the plants take from the stream.' },
+  stream: { name: 'Stream', step: 0.125, fmt: clockName, note: 'The speed of time. Slow it down and pitch and resolution drop, while the echo gets longer.' },
+  growth: { name: 'Growth', note: 'How fast the plants sprout, bloom and choose something new.' },
+  cycle: { name: 'Cycle', note: 'What you hear flows back into the stream and can be drunk again.' },
+  wind: { name: 'Wind', note: 'Slow waves mix the plants for you. Each one comes and goes in its own time.' },
+  mist: { name: 'Mist', note: 'The space around you. More mist makes it larger and more blurred.' }, echo: { name: 'Echo', note: 'A dotted eighth that follows the stream and bounces from side to side.' },
+  sway: { name: 'Sway', note: 'The pitch drifts, as on a worn tape.' }, autumn: { name: 'Autumn', note: 'The sound sheds its leaves: dropouts, skips and hiss.' }, volume: { name: 'Volume', note: 'Output level, in recordings too.' },
+  register: { name: 'Register', step: 0.5, fmt: v => ['low', 'middle', 'high'][Math.round(v * 2)] }, light: { name: 'Light' }, nature: { name: 'Nature' }, wander: { name: 'Wander' },
+  direct: { name: 'Source level' }, swing: { name: 'Swing' },
+};
+function pSlider(name, root, noNote) { const c = Object.assign({}, PARAMS[name], { get: () => S.p[name], set: v => { setP(name, v); if (name === 'tempo' || name === 'register') { paintMeta(); if (name === 'register') paintKeys(); } sliders.forEach(s => s !== root && s.pname === name && s.paint()); } }); if (noNote) delete c.note; root = slider(root || el('div'), c); root.pname = name; sliders.push(root); return root; }
+
+/* ----- header ----- */
+PAGES.forEach(([id, name], i) => $('tabs').append(el('button', { id: 't-' + id, onclick: () => go(id) }, el('b', {}, String(i + 1)), name)));
+function go(id) { S.page = id; PAGES.forEach(([p]) => { $('p-' + p).hidden = p !== id; $('t-' + p).setAttribute('aria-current', p === id ? 'page' : 'false'); }); if (id === 'herbarium') paintTape(); if (id === 'plants') paintPlants(); stage(); }
+slider($('s-trans'), { name: 'Transparency', max: 0.8, get: () => S.trans, set: v => { S.trans = v; look(); persist(); }, fmt: v => Math.round(v * 100) + '%' });
+LENS.forEach(([v, t]) => $('len').append(el('button', { onclick: () => { S.len = v; send({ k: 'arc', seconds: v || 75 }); paintTop(); persist(); } }, t)));
+FILM.forEach(([v, t]) => $('film').append(el('button', { onclick: () => setFilm(v) }, t)));
+['rain', 'stream', 'cutting', 'growth', 'cycle', 'mist'].forEach(n => $('macros').append(pSlider(n, null, true)));
+
+$('auto').onclick = () => { S.auto = !S.auto; send({ k: 'auto', on: S.auto }); paintTop(); persist(); };
+$('play').onclick = $('start').onclick = async () => { await audio(); tape.stop(); if (recState) return stopRec(); send({ k: 'play', on: !live.playing }); $('start').hidden = true; };
+$('night').onclick = () => { S.night = !S.night; look(); persist(); };
+$('seed').onclick = async () => { S.seed = 1 + Math.floor(Math.random() * 9998); Object.assign(S.p, E.seedling(S.seed), { volume: S.p.volume }); send({ k: 'params', values: S.p }); garden.clear(); send({ k: 'clear' }); send({ k: 'seed', seed: S.seed }); live.sel = null; persist(); paintAll(); await audio(); if (!live.playing && !recState) { $('start').hidden = true; tape.stop(); send({ k: 'play', on: true }); } };
+$('rec').onclick = () => (recState ? stopRec() : startRec());
+
+function paintTop() {
+  $('auto').setAttribute('aria-pressed', S.auto); $('play').textContent = live.playing ? 'Stop' : 'Play'; $('play').setAttribute('aria-pressed', live.playing);
+  [...$('len').children].forEach((b, i) => { b.classList.toggle('on', LENS[i][0] === S.len); b.setAttribute('aria-pressed', LENS[i][0] === S.len); });
+  [...$('film').children].forEach((b, i) => { b.classList.toggle('on', FILM[i][0] === S.film); b.setAttribute('aria-pressed', FILM[i][0] === S.film); });
+  $('rec').classList.toggle('live', !!recState); if (!recState) $('rec').textContent = 'Record';
+  if (live.playing) $('start').hidden = true;
+}
+function paintMeta() { $('meta').replaceChildren(`Seed ${String(S.seed).padStart(4, '0')}`, el('span', {}, `, ${VOICES[S.p.voice][0].toLowerCase()} in ${NOTES[S.p.root]}, ${SCALES[S.p.scale]}`)); }
+function look() {
+  const r = document.documentElement; r.classList.toggle('night', S.night); r.style.setProperty('--t', Math.round((1 - S.trans) * 100) + '%'); $('night').setAttribute('aria-pressed', S.night);
+  const c = getComputedStyle(r), g = k => c.getPropertyValue(k).trim(); garden.setColors({ bg: g('--bg'), ink: g('--ink'), water: g('--water'), leaf: g('--leaf'), soil: g('--soil'), red: g('--hot'), yel: g('--yel'), vio: g('--vio') });
+  document.querySelector('meta[name=theme-color]').content = g('--bg'); if ($('p-herbarium').hidden === false) paintTape();
+}
+function paintAll() { sliders.forEach(s => s.paint()); paintTop(); paintMeta(); paintSource(); paintKeys(); paintPlants(); }
+
+/* ----- the garden: tap, drag, hold ----- */
+const cv = $('garden'), drags = new Map();
+cv.addEventListener('pointerdown', async e => {
+  if (S.page !== 'garden' || e.clientY < $('top').offsetHeight) return;
+  cv.setPointerCapture(e.pointerId); const hit = garden.near(e.clientX, e.clientY, live.plants), r = garden.toStream(e.clientX, e.clientY);
+  const d = { x: e.clientX, y: e.clientY, t: performance.now(), plant: hit && hit.id, moved: false, r, touch: false }; drags.set(e.pointerId, d);
+  if (!hit && r.inside) d.timer = setTimeout(() => hand(e.pointerId, d), 230);
+});
+function hand(pid, d) { d.touch = true; live.touches.set(pid, d.r); send({ k: 'touch', tid: pid, on: true, u: d.r.u, v: d.r.v }); }
+cv.addEventListener('pointermove', e => {
+  const d = drags.get(e.pointerId); if (!d) return; d.r = garden.toStream(e.clientX, e.clientY); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true;
+  if (d.plant && d.moved) { const q = live.plants.find(x => x.id === d.plant); if (q) { q.u = d.r.u; q.v = d.r.v; send({ k: 'set', id: q.id, values: { u: q.u, v: q.v } }); } }
+  else if (d.touch) { live.touches.set(e.pointerId, d.r); send({ k: 'touch', tid: e.pointerId, on: true, u: d.r.u, v: d.r.v }); }
+  else if (d.moved && d.r.inside && !d.plant) { clearTimeout(d.timer); hand(e.pointerId, d); }
+});
+const up = async e => {
+  const d = drags.get(e.pointerId); if (!d) return; drags.delete(e.pointerId); clearTimeout(d.timer);
+  if (d.touch) { live.touches.delete(e.pointerId); send({ k: 'touch', tid: e.pointerId, on: false }); return; }
+  if (e.type === 'pointercancel') return;
+  if (d.plant) { if (d.moved) send({ k: 'capture', id: d.plant }); else { live.sel = live.sel === d.plant ? null : d.plant; paintPlants(); } return; }
+  if (live.sel) { live.sel = null; paintPlants(); return; }
+  if (live.plants.length >= E.MAX_PLANTS) return toast('There is room for eight plants. Dig one up first.');
+  if (!ctx) { await audio(); send({ k: 'play', on: true }); $('start').hidden = true; }
+  send({ k: 'add', u: d.r.u, v: d.r.v, type: null });
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
+
+/* ----- plants ----- */
+const setE = (e, values) => { Object.assign(e, values); send({ k: 'set', id: e.id, values }); };
+const semiToV = s => (E.PITCHES.indexOf(s) + 0.5) / E.PITCHES.length;
+function pitchBox(e) { const o = el('output', {}, semiText(e.semi)), mv = d => { const i = clamp(E.PITCHES.indexOf(e.semi) - d, 0, E.PITCHES.length - 1); e.semi = E.PITCHES[i]; setE(e, { v: semiToV(e.semi) }); o.textContent = semiText(e.semi); }; return el('div', { class: 'pm' }, el('button', { onclick: () => mv(-1), 'aria-label': 'Lower' }, '-'), o, el('button', { onclick: () => mv(1), 'aria-label': 'Higher' }, '+')); }
+const semiText = s => (s > 0 ? '+' : '') + s;
+function lenBox(e) { const o = el('output', {}, e.len16), mv = d => { setE(e, { len16: clamp(e.len16 + d, 2, 16) }); o.textContent = e.len16; paintPlants(true); }; return el('div', { class: 'pm' }, el('button', { onclick: () => mv(-1), 'aria-label': 'Shorter' }, '-'), o, el('button', { onclick: () => mv(1), 'aria-label': 'Longer' }, '+')); }
+function steps(e) { const box = el('div', { class: 'steps' }); box.eid = e.id; for (let i = 0; i < 16; i++) box.append(el('button', { class: (e.pat[i] ? 'hit ' : '') + (i >= e.len16 ? 'off' : ''), 'aria-label': 'Step ' + (i + 1), 'aria-pressed': !!e.pat[i], onclick: ev => { e.pat[i] = e.pat[i] ? 0 : 1; ev.currentTarget.classList.toggle('hit'); setE(e, { pat: e.pat }); } })); return box; }
+let busy = false; addEventListener('pointerdown', e => { busy = !!e.target.closest('.sl'); }, true); addEventListener('pointerup', () => { busy = false; }, true); addEventListener('pointercancel', () => { busy = false; }, true);
+function paintPlants(force) {
+  if (busy && !force) return;                    // never redraw during a drag
+  const box = $('insp'), e = live.plants.find(x => x.id === live.sel); const wasHidden = box.hidden; box.hidden = !e;
+  if (e && S.page === 'garden') {
+    const n = live.plants.indexOf(e) + 1, top = box.scrollTop;
+    const sl = (name, k, max) => slider(el('div'), { name, max: max || 1, get: () => e[k], set: v => setE(e, { [k]: v }) });
+    box.replaceChildren(
+      el('header', {}, el('h2', {}, `${n} ${TYPES[e.type]}`), el('button', { class: 'b', onclick: () => { live.sel = null; paintPlants(); } }, 'Close')),
+      e.wait ? el('p', { class: 'wave' }, 'Waiting for the next sound in the stream') : el('div', { class: 'wave', 'aria-hidden': 'true' }, ...(e.wave || []).map(w => { const u = el('u'); u.style.height = clamp(Math.sqrt(w) * 130, 4, 100) + '%'; return u; })),
+      el('div', { class: 'types' }, ...TYPES.map((t, i) => el('button', { class: i === e.type ? 'on' : '', 'aria-pressed': i === e.type, onclick: () => { setE(e, { type: i }); paintPlants(true); } }, t))), el('p', { class: 'habit' }, HABIT[e.type]),
+      el('div', { class: 'lab' }, el('span', {}, 'Pitch'), pitchBox(e)), steps(e), el('div', { class: 'lab' }, el('span', {}, 'Steps in the cycle'), lenBox(e)),
+      sl('Length', 'size'), sl('Chance', 'prob'), sl('Drinks anew', 'renew'), sl('Level', 'level'), sl('Pan', 'pan'),
+      el('div', { class: 'btns' }, el('button', { class: 'b', onclick: () => send({ k: 'capture', id: e.id }) }, 'Drink again'), el('button', { class: 'b', onclick: () => send({ k: 'shuffle', id: e.id }) }, 'New rhythm'),
+        el('button', { class: 'b', 'aria-pressed': e.mute, onclick: () => { setE(e, { mute: !e.mute }); paintPlants(true); } }, 'Mute'), el('button', { class: 'b', onclick: () => send({ k: 'remove', id: e.id }) }, 'Dig up')),
+      S.auto ? el('button', { class: 'b', style: 'width:100%;margin-top:8px', 'aria-pressed': !e.held, onclick: () => { if (e.held) send({ k: 'free', id: e.id }); else setE(e, {}); } }, e.held ? 'Let it grow wild' : 'Growing wild') : null);
+    box.scrollTop = top;
+  }
+  if (wasHidden !== box.hidden) stage();
+  if (S.page === 'plants') {
+    const t = el('div', { class: 'tbl' }, ...['', 'Species', 'Pitch', 'Chance', 'Level', 'Steps', 'Pattern', ''].map(h => el('div', { class: 'h' }, h)));
+    for (const e of live.plants) t.append(
+      el('div', {}, el('button', { class: 'chk', 'aria-pressed': !e.mute, 'aria-label': 'On', onclick: () => { setE(e, { mute: !e.mute }); paintPlants(true); } }, e.mute ? '' : 'x')),
+      el('div', {}, el('button', { class: 'b', style: 'width:100%', onclick: () => { setE(e, { type: (e.type + 1) % 7 }); paintPlants(true); } }, TYPES[e.type])),
+      el('div', {}, pitchBox(e)), slider(el('div'), { name: '', get: () => e.prob, set: v => setE(e, { prob: v }) }), slider(el('div'), { name: '', get: () => e.level, set: v => setE(e, { level: v }) }),
+      el('div', {}, lenBox(e)), steps(e), el('button', { class: 'x', 'aria-label': 'Dig up', onclick: () => send({ k: 'remove', id: e.id }) }, '×'));
+    if (!live.plants.length) t.append(el('div', { class: 'empty' }, 'Nothing grows here yet. Tap in the garden, or plant something here.'));
+    $('p-plants').replaceChildren(el('h2', {}, 'Plants'), el('div', { class: 'scroll' }, t), el('div', { class: 'bar', style: 'margin-top:14px' }, el('button', { class: 'b', disabled: live.plants.length >= E.MAX_PLANTS, onclick: async () => { await audio(); send({ k: 'add', u: 0.1 + Math.random() * 0.6, v: 0.56, type: null }); } }, 'Plant'), el('button', { class: 'b', onclick: () => send({ k: 'clear' }) }, 'Clear the garden')));
+  }
+}
+
+/* ----- source ----- */
+const source = $('p-source'), voiceBox = el('div', { class: 'voices' }), rootBox = el('div', { class: 'pick' }), scaleBox = el('div', { class: 'pick' }), keyBox = el('div', { class: 'keys' });
+source.append(el('div', {}, el('h2', {}, 'Source'), voiceBox), el('div', {}, rootBox, scaleBox, el('div', { class: 'grid2' }, ...['rain', 'wander', 'nature', 'register', 'light', 'direct', 'tempo', 'swing'].map(n => pSlider(n, null, true)))), keyBox);
+function paintSource() {
+  voiceBox.replaceChildren(...VOICES.map(([a, b], i) => el('button', { class: S.p.voice === i ? 'on' : '', 'aria-pressed': S.p.voice === i, onclick: () => { setP('voice', i); paintSource(); paintMeta(); } }, el('b', {}, a), b)));
+  rootBox.replaceChildren(...NOTES.map((n, i) => el('button', { class: S.p.root === i ? 'on' : '', onclick: () => { setP('root', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
+  scaleBox.replaceChildren(...SCALES.map((n, i) => el('button', { class: S.p.scale === i ? 'on' : '', onclick: () => { setP('scale', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
+}
+function paintKeys() { const sc = E.SCALES[S.p.scale]; keyBox.replaceChildren(...Array.from({ length: 15 }, (_, d) => { const k = el('button', { class: d % sc.length === 0 ? 'root' : '' }, NOTES[(S.p.root + sc[d % sc.length]) % 12]); k.deg = d; return k; })); }
+const held = new Map();
+const strike = async (e, first) => { const k = document.elementFromPoint(e.clientX, e.clientY), b = k && k.closest('.keys button'), old = held.get(e.pointerId); if (b === old && !first) return; if (old) old.classList.remove('hit'); held.set(e.pointerId, b); if (!b) return; b.classList.add('hit'); await audio(); send({ k: 'note', deg: b.deg, vel: 0.6 + 0.35 * clamp((e.clientY - b.getBoundingClientRect().top) / b.offsetHeight, 0, 1) }); };
+keyBox.addEventListener('pointerdown', e => { keyBox.setPointerCapture(e.pointerId); strike(e, true); }); keyBox.addEventListener('pointermove', e => { if (held.has(e.pointerId)) strike(e); });
+['pointerup', 'pointercancel'].forEach(t => keyBox.addEventListener(t, e => { const b = held.get(e.pointerId); if (b) b.classList.remove('hit'); held.delete(e.pointerId); }));
+
+/* ----- climate ----- */
+const meter = el('u');
+$('p-climate').append(el('h2', {}, 'Climate'), el('div', { class: 'meter', 'aria-hidden': 'true' }, meter), el('div', { class: 'grid2' }, ...['stream', 'cutting', 'growth', 'wind', 'cycle', 'echo', 'mist', 'sway', 'autumn', 'volume'].map(n => pSlider(n))));
+
+/* ----- recording ----- */
+async function setFilm(v) {
+  if (recState) return; await audio();
+  if (v !== 'off' && (!video || !Rec.Video.mime())) return toast('This browser cannot record video.');
+  const cam = $('cam');
+  if (v === 'camera') { try { cam.srcObject = await video.camera(true); cam.hidden = false; await cam.play().catch(() => {}); } catch (e) { cam.hidden = true; S.film = 'off'; paintTop(); return toast('The camera is not available here. Allow it in the browser, or film the garden instead.'); } }
+  else { if (video) video.camera(false); cam.hidden = true; cam.srcObject = null; }
+  S.film = v; paintTop();
+}
+$('cam').onclick = () => { if (recState) return; video.facing = video.facing === 'user' ? 'environment' : 'user'; setFilm('camera'); };
+let wake = null;
+async function startRec() {
+  await audio(); if (recState) return; hideToast();
+  if (tape.tracks.length >= tape.MAX) return toast('All six tracks are full. Remove one in the Herbarium.', [['Open', () => go('herbarium')]]);
+  recState = { chunks: [], n: 0, len: S.len, video: false, over: S.layers && tape.tracks.some(t => !t.mute) };
+  const at = ctx.currentTime + 0.12;
+  if (S.film !== 'off' && video) { try { video.start(S.film); recState.video = true; } catch (e) { toast('The video could not start. Audio is recording as usual.'); } }
+  tape.stop(); if (recState.over) tape.play(ctx, out, 0, at);
+  send({ k: 'rec', time: at, seconds: S.len }); $('start').hidden = true; paintTop();
+  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+function stopRec() { if (recState && !recState.stopping) { recState.stopping = true; send({ k: 'recstop' }); } }
+async function finishRec() {
+  const r = recState; if (!r) return; recState = null; tape.stop(); if (wake) { wake.release().catch(() => {}); wake = null; }
+  if (!S.layers) tape.tracks.forEach(t => { t.mute = true; });
+  const t = tape.add(`seed ${String(S.seed).padStart(4, '0')}`, r.chunks, ctx.sampleRate); live.track = t; paintTop();
+  if (r.video) { await new Promise(q => setTimeout(q, 250)); t.video = await video.stop(); Rec.store.put(t); }
+  if (S.page === 'herbarium') paintTape();
+  toast(`Recorded, ${mmss(t.b)}.`, [['Listen', () => { go('herbarium'); playTape(t); }], ['Save WAV', () => exportWav(t)], t.video && ['Save video', () => exportVideo(t)]].filter(Boolean), 20000);
+}
+const fname = (t, ext) => `botanical-garden-${(t ? t.name : 'mix').replace(/\s+/g, '-')}-${new Date().toLocaleDateString('sv-SE')}${t ? '-' + t.id : ''}.${ext}`;
+const why = e => (e && (e.name === 'AbortError' || e.code === 'declined') ? 'Nothing was saved.' : e && e.name === 'NotAllowedError' ? 'Your file is ready.' : (e && !e.code && !(e instanceof DOMException) && e.message) || 'The file could not be saved.');
+async function deliver(blob, name) { try { toast(await Rec.save(blob, name)); } catch (e) { toast(why(e), [[e && e.name === 'NotAllowedError' ? 'Save' : 'Try again', () => deliver(blob, name)]]); } }
+async function exportWav(t) { const plain = t && !t.a && !t.fin && !t.fout && !t.rev && t.gain === 1 && t.b >= t.l.length / t.sr - 0.001; const b = plain ? Rec.wav(t.l, t.r, t.sr) : await tape.bounce(t); if (!b) return toast('No track is switched on.'); return deliver(b, fname(t, 'wav')); }
+const exportVideo = t => deliver(t.video, fname(t, t.video.type.includes('mp4') ? 'mp4' : 'webm'));
+
+/* ----- tracks ----- */
+let headAt = 0, only = null;
+async function playTape(t) { await audio(); if (live.playing && !recState) send({ k: 'play', on: false }); only = t || null; tape.play(ctx, out, t ? t.at : headAt, 0, t); paintTape(); }
+function spanSec() { return Math.max(95, Math.ceil((Math.max(0, ...tape.tracks.map(t => t.at + t.b - t.a)) + 6) / 15) * 15); }
+function paintTape() {
+  const p = $('p-herbarium'), sel = live.track && tape.tracks.includes(live.track) ? live.track : (live.track = tape.tracks[tape.tracks.length - 1] || null), playing = !!tape.playing;
+  const lanes = el('div', { id: 'lanes' });
+  if (tape.tracks.length) lanes.append(el('div', { class: 'lane', style: 'height:26px' }, el('div'), el('canvas', { id: 'ruler' })));
+  for (const t of tape.tracks) {
+    const c = el('canvas'); c.track = t;
+    lanes.append(el('div', { class: 'lane' + (t === sel ? ' sel' : '') }, el('div', {}, el('button', { class: 'chk', 'aria-pressed': !t.mute, 'aria-label': 'On', onclick: () => { t.mute = !t.mute; tape.update(t); paintTape(); } }, t.mute ? '' : 'x'), el('button', { class: 'nm', onclick: () => { live.track = t; paintTape(); } }, `${t.id} ${t.name}`)), c));
+    laneDrag(c, t);
+  }
+  p.replaceChildren(el('h2', {}, 'Herbarium'),
+    el('div', { class: 'bar' }, el('button', { class: 'b', disabled: !tape.tracks.length, onclick: () => { if (tape.playing) { headAt = 0; tape.stop(); paintTape(); } else playTape(); } }, playing ? 'Stop tracks' : 'Play tracks'),
+      el('button', { class: 'b', 'aria-pressed': S.layers, onclick: () => { S.layers = !S.layers; persist(); paintTape(); } }, 'Layer takes'),
+      el('button', { class: 'b', disabled: !tape.tracks.some(t => !t.mute), onclick: () => exportWav(null) }, 'Save mix as WAV'),
+      tape.undo ? el('button', { class: 'b', onclick: () => { tape.restore(); paintTape(); } }, 'Undo removal') : null,
+      el('span', { style: 'color:var(--mute)' }, S.layers ? 'Tracks that are on play along while you record the next one.' : 'Each recording is pressed as a postcard of its own.')),
+    tape.tracks.length ? lanes : el('p', { class: 'empty' }, 'Your recordings are pressed here. Tap Record at the top right.'),
+    sel ? el('div', { class: 'clip' }, ...[['Level', 'gain', 1.5, pct], ['Fade in', 'fin', 10, v => v.toFixed(1) + ' s'], ['Fade out', 'fout', 15, v => v.toFixed(1) + ' s'], ['Starts at', 'at', 60, v => v.toFixed(1) + ' s']].map(([name, k, max, fmt]) => slider(el('div'), { name, max, fmt, get: () => sel[k], set: v => { sel[k] = v; tape.update(sel); drawLanes(); } })),
+      el('div', { class: 'btns' }, el('button', { class: 'b', onclick: () => playTape(sel) }, 'Listen'), el('button', { class: 'b', onclick: () => exportWav(sel) }, 'Save WAV'), sel.video ? el('button', { class: 'b', onclick: () => exportVideo(sel) }, 'Save video') : null,
+        el('button', { class: 'b', 'aria-pressed': sel.rev, onclick: () => { sel.rev = !sel.rev; tape.update(sel); paintTape(); } }, 'Reverse'), el('button', { class: 'b', onclick: () => { Object.assign(sel, { a: 0, b: sel.l.length / sel.sr, fin: 0, fout: 0 }); tape.update(sel); paintTape(); } }, 'Reset clip'),
+        el('button', { class: 'b', onclick: () => { tape.stop(); tape.remove(sel); live.track = null; paintTape(); } }, 'Remove'))) : '');
+  drawLanes();
+}
+function laneDrag(c, t) {
+  let d = null;
+  c.addEventListener('pointerdown', e => { c.setPointerCapture(e.pointerId); live.track = t; const w = c.clientWidth, s = spanSec(), x = e.offsetX / w * s, a = t.at, b = t.at + t.b - t.a, tol = 26 / w * s; d = { x0: x, s, w, at: t.at, a: t.a, b: t.b, mode: Math.abs(x - a) < tol ? 'l' : Math.abs(x - b) < tol ? 'r' : x > a && x < b ? 'm' : 'h', moved: false }; });
+  c.addEventListener('pointermove', e => { if (!d) return; const dx = e.offsetX / d.w * d.s - d.x0; if (Math.abs(dx) * d.w / d.s > 5) d.moved = true; if (!d.moved) return; const full = t.l.length / t.sr;
+    if (d.mode === 'm') t.at = Math.max(0, d.at + dx); else if (d.mode === 'l') { const k = clamp(dx, Math.max(-d.a, -d.at), d.b - d.a - 0.2); t.a = d.a + k; t.at = d.at + k; } else if (d.mode === 'r') t.b = clamp(d.b + dx, d.a + 0.2, full); drawLanes(); });
+  c.addEventListener('pointerup', () => { if (!d) return; if (d.moved) tape.update(t); else headAt = d.x0; const pl = tape.playing; d = null; if (pl) playTape(only); else paintTape(); });
+}
+function drawLanes() {
+  const cs = getComputedStyle(document.documentElement), ink = cs.getPropertyValue('--ink'), hot = cs.getPropertyValue('--hot'), sp = spanSec(), h = tape.playing ? tape.head(ctx) : headAt;
+  document.querySelectorAll('#lanes canvas').forEach(c => {
+    const w = c.clientWidth, H = c.clientHeight, g = c.getContext('2d'); if (c.width !== w * 2) c.width = w * 2; if (c.height !== H * 2) c.height = H * 2; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, H); g.fillStyle = ink; const X = s => s / sp * w, t = c.track;
+    if (!t) { g.font = '11px "Departure Mono"'; for (let s = 0; s < sp; s += 5) { g.fillRect(X(s), s % 15 ? 20 : 14, 1, 12); if (s % 15 === 0) g.fillText(mmss(s), X(s) + 4, 12); } return; }
+    const x0 = X(t.at), x1 = X(t.at + t.b - t.a), full = t.l.length / t.sr; g.globalAlpha = t.mute ? 0.35 : 1;
+    for (let x = Math.ceil(x0 / 3) * 3; x < x1; x += 3) { let s = t.a + (x / w * sp - t.at); const r = s - t.a, len = t.b - t.a; if (t.rev) s = t.a + t.b - s; let k = t.gain; if (t.fin) k *= Math.min(1, r / t.fin); if (t.fout) k *= clamp((len - r) / t.fout, 0, 1); const v = Math.max(1, Math.pow(t.pk[clamp(Math.floor(s / full * 600), 0, 599)] * k, 0.6) * (H - 14)); g.fillRect(x, (H - v) / 2, 1.5, Math.min(H - 8, v)); }
+    g.fillRect(x0, 4, 3, H - 8); g.fillRect(x1 - 3, 4, 3, H - 8); g.globalAlpha = 1; g.fillStyle = hot; g.fillRect(X(h), 0, 2, H);
+  });
+}
+
+/* ----- messages and help ----- */
+let toastT; const hideToast = () => { $('toast').hidden = true; };
+function toast(text, acts, ms) { const t = $('toast'); t.replaceChildren(el('span', {}, text), ...(acts || []).map(([n, f]) => el('button', { class: 'b', onclick: () => { hideToast(); f(); } }, n)), acts ? el('button', { class: 'b', 'aria-label': 'Close', onclick: hideToast }, '×') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms || (acts ? 12000 : 4500)); }
+$('help').onclick = () => { $('info').replaceChildren(el('h2', {}, 'How to tend the garden'), el('p', {}, 'A small ensemble plays at the source. The sound flows downstream to the right and is gone after eight seconds. Every leaf is a note. The plants drink whatever drifts past their roots, and they are what you hear.'),
+  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. The upper bank sounds bright, the lower bank dark.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
+addEventListener('keydown', e => { if (e.target.closest('dialog') || e.metaKey || e.ctrlKey) return; if (e.key === ' ') { e.preventDefault(); $('play').click(); } else if (e.key === 'r') $('rec').click(); else if (e.key >= '1' && e.key <= '5') go(PAGES[e.key - 1][0]); });
+
+/* ----- drawing ----- */
+function stage() { const m = $('main').getBoundingClientRect(), ins = $('insp').hidden || S.page !== 'garden' ? 0 : 292; garden.setStage({ top: m.top, bottom: innerHeight - m.bottom + (innerWidth < 700 && ins ? m.height * 0.62 : 0), right: innerWidth < 700 ? 0 : ins }); }
+function size() { document.documentElement.style.setProperty('--top', $('top').offsetHeight + 'px'); garden.resize(); stage(); if (S.page === 'herbarium') drawLanes(); }
+addEventListener('resize', size);
+let lastDraw = 0;
+function frame(now) {
+  requestAnimationFrame(frame); if (now - lastDraw < 30) return; lastDraw = now;
+  garden.draw(now, { playing: live.playing, clk: live.clk, cycle: S.p.cycle, wind: S.p.wind, sway: S.p.sway, plants: live.plants, sel: live.sel, labels: S.page === 'garden', names: TYPES, touches: [...live.touches.values()] });
+  if (recState) { const s = recState.n / ctx.sampleRate; $('rec').textContent = recState.len ? `■ ${mmss(s)} / ${mmss(recState.len)}` : `■ ${mmss(s)}`; if (recState.video) video.frame(`botanical garden  seed ${String(S.seed).padStart(4, '0')}  ${mmss(s)}`); }
+  if (S.page === 'climate') { meter.style.width = clamp(live.level * 100, 0, 100) + '%'; live.level *= 0.94; }
+  if (S.page === 'plants' || !$('insp').hidden) document.querySelectorAll('.steps').forEach(b => { const i = live.plants.findIndex(e => e.id === b.eid), h = live.playing ? live.heads[i] : -1; if (b.h !== h) { if (b.children[b.h]) b.children[b.h].classList.remove('now'); if (b.children[h]) b.children[h].classList.add('now'); b.h = h; } });
+  if (tape.playing) { if (tape.head(ctx) >= tape.playing.len && !recState) { tape.stop(); headAt = 0; if (S.page === 'herbarium') paintTape(); } else if (S.page === 'herbarium') drawLanes(); }
+}
+window.garden = { S, live, tape, view: garden, send: m => send(m) };
+(async () => {
+  try { await Promise.race([Promise.all([document.fonts.load('33px "Departure Mono"', 'A≈█♣│'), document.fonts.load('14px "Spline Mono"')]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  size(); look(); paintAll(); go('garden'); requestAnimationFrame(frame);
+  await tape.load(); if (S.page === 'herbarium') paintTape();
+  if ('serviceWorker' in navigator && !window.claude && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+})();

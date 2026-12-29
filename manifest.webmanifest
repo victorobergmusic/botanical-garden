@@ -1,0 +1,14 @@
+{
+  "name": "Botanical Garden",
+  "short_name": "Garden",
+  "description": "A generative instrument for small musical postcards",
+  "lang": "en",
+  "start_url": "./",
+  "display": "fullscreen",
+  "background_color": "#dbe6c9",
+  "theme_color": "#dbe6c9",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
