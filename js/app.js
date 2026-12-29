@@ -167,16 +167,17 @@ function pitchBox(e) { const o = el('output', {}, semiText(e.semi)), mv = d => {
 const semiText = s => (s > 0 ? '+' : '') + s;
 function lenBox(e) { const o = el('output', {}, e.len16), mv = d => { setE(e, { len16: clamp(e.len16 + d, 2, 16) }); o.textContent = e.len16; paintPlants(true); }; return el('div', { class: 'pm' }, el('button', { onclick: () => mv(-1), 'aria-label': 'Shorter' }, '-'), o, el('button', { onclick: () => mv(1), 'aria-label': 'Longer' }, '+')); }
 function steps(e) { const box = el('div', { class: 'steps' }); box.eid = e.id; for (let i = 0; i < 16; i++) box.append(el('button', { class: (e.pat[i] ? 'hit ' : '') + (i >= e.len16 ? 'off' : ''), 'aria-label': 'Step ' + (i + 1), 'aria-pressed': !!e.pat[i], onclick: ev => { e.pat[i] = e.pat[i] ? 0 : 1; ev.currentTarget.classList.toggle('hit'); setE(e, { pat: e.pat }); } })); return box; }
-let busy = false; addEventListener('pointerdown', e => { busy = !!e.target.closest('.sl, #insp, #p-plants'); }, true);
-const release = () => setTimeout(() => { busy = false; }, 0); addEventListener('pointerup', release, true); addEventListener('pointercancel', release, true);
+let busy = false, stale = false; addEventListener('pointerdown', e => { busy = !!e.target.closest('.sl, #insp, #p-plants'); }, true);
+const release = () => setTimeout(() => { busy = false; if (stale) paintPlants(); }, 60); addEventListener('pointerup', release, true); addEventListener('pointercancel', release, true);
 function paintPlants(force) {
-  if (busy && !force) return;                    // never redraw under a finger, or the tap is lost
+  if (busy && !force) { stale = true; return; }  // never redraw under a finger, or the tap is lost
+  stale = false;
   const box = $('insp'), e = live.plants.find(x => x.id === live.sel); const wasHidden = box.hidden; box.hidden = !e;
   if (e && S.page === 'garden') {
     const n = live.plants.indexOf(e) + 1, top = box.scrollTop;
     const sl = (name, k, max) => slider(el('div'), { name, max: max || 1, get: () => e[k], set: v => setE(e, { [k]: v }) });
     box.replaceChildren(
-      el('header', {}, el('h2', {}, `${n} ${TYPES[e.type]}`), el('button', { class: 'b', onclick: () => { live.sel = null; paintPlants(); } }, 'Close')),
+      el('header', {}, el('h2', {}, `${n} ${TYPES[e.type]}`), el('button', { class: 'b', onclick: () => { live.sel = null; paintPlants(true); } }, 'Close')),
       e.wait ? el('p', { class: 'wave' }, 'Waiting for the next sound in the stream') : el('div', { class: 'wave', 'aria-hidden': 'true' }, ...(e.wave || []).map(w => { const u = el('u'); u.style.height = clamp(Math.sqrt(w) * 130, 4, 100) + '%'; return u; })),
       el('div', { class: 'types' }, ...TYPES.map((t, i) => el('button', { class: i === e.type ? 'on' : '', 'aria-pressed': i === e.type, onclick: () => { setE(e, { type: i }); paintPlants(true); } }, t))), el('p', { class: 'habit' }, HABIT[e.type]),
       el('div', { class: 'lab' }, el('span', {}, 'Pitch'), pitchBox(e)), steps(e), el('div', { class: 'lab' }, el('span', {}, 'Steps in the cycle'), lenBox(e)),
