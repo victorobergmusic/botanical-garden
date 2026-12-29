@@ -167,9 +167,10 @@ function pitchBox(e) { const o = el('output', {}, semiText(e.semi)), mv = d => {
 const semiText = s => (s > 0 ? '+' : '') + s;
 function lenBox(e) { const o = el('output', {}, e.len16), mv = d => { setE(e, { len16: clamp(e.len16 + d, 2, 16) }); o.textContent = e.len16; paintPlants(true); }; return el('div', { class: 'pm' }, el('button', { onclick: () => mv(-1), 'aria-label': 'Shorter' }, '-'), o, el('button', { onclick: () => mv(1), 'aria-label': 'Longer' }, '+')); }
 function steps(e) { const box = el('div', { class: 'steps' }); box.eid = e.id; for (let i = 0; i < 16; i++) box.append(el('button', { class: (e.pat[i] ? 'hit ' : '') + (i >= e.len16 ? 'off' : ''), 'aria-label': 'Step ' + (i + 1), 'aria-pressed': !!e.pat[i], onclick: ev => { e.pat[i] = e.pat[i] ? 0 : 1; ev.currentTarget.classList.toggle('hit'); setE(e, { pat: e.pat }); } })); return box; }
-let busy = false; addEventListener('pointerdown', e => { busy = !!e.target.closest('.sl'); }, true); addEventListener('pointerup', () => { busy = false; }, true); addEventListener('pointercancel', () => { busy = false; }, true);
+let busy = false; addEventListener('pointerdown', e => { busy = !!e.target.closest('.sl, #insp, #p-plants'); }, true);
+const release = () => setTimeout(() => { busy = false; }, 0); addEventListener('pointerup', release, true); addEventListener('pointercancel', release, true);
 function paintPlants(force) {
-  if (busy && !force) return;                    // never redraw during a drag
+  if (busy && !force) return;                    // never redraw under a finger, or the tap is lost
   const box = $('insp'), e = live.plants.find(x => x.id === live.sel); const wasHidden = box.hidden; box.hidden = !e;
   if (e && S.page === 'garden') {
     const n = live.plants.indexOf(e) + 1, top = box.scrollTop;
