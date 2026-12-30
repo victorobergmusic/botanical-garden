@@ -1,6 +1,6 @@
 # Botanical Garden
 
-A generative musical instrument for iPad that makes small postcards, 60 to 90 seconds long: minimal glitches, micro-loops and ambient botanica. Every sound is synthesised in the browser. There are no samples in the project.
+A generative musical instrument for iPad that makes small postcards, 60 to 90 seconds long: minimal glitches, micro-loops and ambient botanica. Every built-in sound is synthesised in the browser. There are no samples in the project, but you can record your own sound or play a file through the garden.
 
 ## The idea
 
@@ -26,6 +26,14 @@ The plants have their roots in the water. They drink a short cutting from the st
 - **Self-seeding** lets the garden plant and dig up by itself. Whatever you touch is left alone.
 - **New seed** gives a new key, tempo, ensemble and climate. The same number always gives the same starting point.
 
+## Your own sounds
+
+The Source page has three modes.
+
+- **Instruments**: the built-in ensemble.
+- **Sampler**: record up to six seconds with the microphone. The silence is trimmed, the pitch is found and the sound is tuned, so C on the keys is a true C. Knocks and noise without a clear pitch play as they are. Six sounds are kept in the browser.
+- **File**: play an MP3 or WAV of up to eight minutes through the garden instead of the ensemble. Source level sets how much of the dry file you hear. Choose File as the recording length to process it to the end. The file never leaves your device.
+
 ## Record
 
 1. Choose 1:00, 1:15, 1:30 or Free.
@@ -46,6 +54,7 @@ No build step and no dependencies.
 
 - `js/engine.js`: all DSP. Runs as an AudioWorklet, and in Node.
 - `js/garden.js`: the garden in ASCII.
+- `js/sampler.js`: the microphone, pitch detection and your own sounds.
 - `js/recorder.js`: WAV, video, tracks and storage.
 - `js/app.js`: the interface.
 - `tools/render.js`: test-renders a postcard without a browser, for example `node tools/render.js 338 75 postcard.wav mist=0.6`.

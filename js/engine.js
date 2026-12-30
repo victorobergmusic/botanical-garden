@@ -6,7 +6,7 @@
  *   3. Node, for test renders (see tools/render.js)
  *
  * Signal path:
- *   source (acoustic models + synthetic nature) ──> THE STREAM (ring buffer, eight visible seconds)
+ *   source (acoustic models + synthetic nature, your own sound, or a file) ──> THE STREAM (ring buffer, eight visible seconds)
  *                              │
  *        plants drink short cuttings from the stream and play them: grains, micro-loops, partials
  *                              │
@@ -98,7 +98,7 @@ class Voice {
       }
       this.nz = 1; this.life = base * 5 * sr;
     } else if (kind === 1) {                // plucked string
-      const len = sr / freq - 0.5;
+      const len = Math.min(sr / freq - 0.5, this.ks.length - 3);   // never below the lowest note the buffer can hold
       this.kl = Math.floor(len); this.kf = len - this.kl; this.kp = 0;
       const c = 0.15 + tone * 0.6; let z = 0;
       const pick = Math.max(2, Math.floor(this.kl * 0.17));
@@ -183,6 +183,9 @@ class GardenEngine {
 
     this.voices = Array.from({ length: 9 }, () => new Voice(sr));
     this.pings = Array.from({ length: 10 }, () => ({ a: 0, b: 0, c1: 0, c2: 0, g: 0, pan: 0.5 }));
+    this.mode = 0;                               // 0 instruments, 1 your own sound, 2 a file
+    this.smp = null; this.svoices = Array.from({ length: 12 }, () => ({ on: false }));
+    this.file = null; this.leafAt = 0; this.nextLeaf = 0;
     this.fauna = Array.from({ length: 12 }, () => ({ on: false }));
     this.sines = Array.from({ length: 48 }, () => ({ on: false }));
     this.walk = { left: 0, deg: 0, dir: 1, gap: 2 };
@@ -256,6 +259,7 @@ class GardenEngine {
     return 48 + this.p.root + Math.round(this.p.register * 2) * 12 + oct * 12 + sc[i];
   }
   note(midi, vel, kind) {
+    if (this.smp && (kind === 5 || (kind == null && this.mode === 1))) { this.playSample(midi, vel); return; }
     let v = this.voices.find(x => !x.on);
     if (!v) { v = this.voices.reduce((a, b) => (a.t > b.t ? a : b)); }
     let k = kind == null ? this.p.voice : kind;
@@ -272,6 +276,53 @@ class GardenEngine {
     q.c1 = 2 * rad * Math.cos(w); q.c2 = -rad * rad; q.a = 0; q.b = 0;
     q.x = (low ? 0.05 : 0.22) * Math.pow(r(), 1.7) * Math.sin(w) * (low ? 9 : 3);
     q.pan = r();
+  }
+
+  // Your own sound, played at the speed that gives the wanted note.
+  playSample(midi, vel) {
+    const S = this.smp, v = this.svoices.find(x => !x.on) || this.svoices.reduce((a, b) => (a.t > b.t ? a : b)), l = this.p.light;
+    v.on = true; v.b = S.b; v.pos = 1; v.t = 0; v.rate = Math.pow(2, (midi - S.base) / 12) * S.sr / this.sr; v.vel = vel; v.pan = 0.25 + this.rnd() * 0.5;
+    v.hold = S.hold * this.sr; v.fc = l >= 0.5 ? 1 : 1 - Math.exp(-TAU * 18000 * Math.pow(2, (l - 0.5) * 9) / this.sr); v.z = 0;
+    this.out.notes.push(midi, 4);
+  }
+  renderSamples(n) {
+    const src = this.src, dl = this.dl, dr = this.dr, rel = 0.16 * this.sr;
+    for (const v of this.svoices) {
+      if (!v.on) continue;
+      const b = v.b, N = b.length, pl = Math.cos(v.pan * 1.5708), pr = Math.sin(v.pan * 1.5708);
+      for (let i = 0; i < n; i++) {
+        const k = Math.floor(v.pos); if (k >= N - 3) { v.on = false; break; }
+        let s = herm(b[k - 1], b[k], b[k + 1], b[k + 2], v.pos - k), w = 1; v.pos += v.rate;
+        if (v.t > v.hold) { w = 1 - (v.t - v.hold) / rel; if (w <= 0) { v.on = false; break; } w *= w; }
+        v.t++; v.z += v.fc * (s - v.z); s = v.z * v.vel * w;
+        src[i] += s; dl[i] += s * pl; dr[i] += s * pr;
+      }
+    }
+  }
+
+  // A file, poured into the stream. It only moves while the garden plays, and never jumps without a short fade.
+  seek(to) { if (this.file) { this.file.to = clamp(Math.floor(to), 0, this.file.n - 1); this.file.done = false; } }
+  renderFile(n) {
+    const F = this.file; if (!F || this.mode !== 2 && F.g <= 0) return;
+    const src = this.src, dl = this.dl, dr = this.dr, on = this.playing && this.mode === 2 && !F.done, k = F.gain / 32768;
+    for (let i = 0; i < n; i++) {
+      const go = on && F.to < 0 && !F.done && this.pos + i >= F.hold;
+      F.g = go ? Math.min(1, F.g + 0.004) : Math.max(0, F.g - 0.004);
+      if (F.to >= 0 && F.g <= 0) { F.i = F.to; F.to = -1; }
+      if (F.g <= 0) continue;
+      const l = F.l[F.i] * k * F.g, r = F.r[F.i] * k * F.g; src[i] += (l + r) * 0.5; dl[i] += l; dr[i] += r;
+      if (++F.i >= F.n) { F.i = F.n - 1; if (F.loop && !(this.rec && this.rec.file)) F.i = F.start; else { F.done = true; F.g = 0; } }
+    }
+  }
+  // Notes heard in the file become leaves, like the notes of the ensemble.
+  leaf() {
+    const b = Math.floor(this.rw / this.eb) - 1, E = k => this.env[((b + k) % this.elen + this.elen) % this.elen];
+    if (!this.leafAt) { if (this.pos > this.nextLeaf && E(0) > 0.012 && E(0) > E(-4) * 1.3) { this.leafAt = this.rw + Math.floor(0.09 * this.sr); this.nextLeaf = this.pos + 0.42 * this.sr; } return; }
+    if (this.rw < this.leafAt) return; this.leafAt = 0;
+    const N = 4096 + Math.floor(0.012 * this.sr), t = this.ltmp || (this.ltmp = new Float32Array(N)), a = this.rw - N; if (a < 0) return;
+    for (let i = 0; i < N; i++) t[i] = this.stream[(a + i) % this.rlen];
+    const sp = this.spectrum(t, N); if (!sp) return;
+    const f = sp.filter(x => x[0] > 60 && x[0] < 1600).sort((x, y) => y[1] - x[1])[0]; if (f) this.out.notes.push(Math.round(69 + 12 * Math.log2(f[0] / 440)), 4);
   }
 
   // Synthetic nature: drops, rustle and birds. No recordings anywhere.
@@ -315,7 +366,7 @@ class GardenEngine {
     const prog = arc > 0.52 ? this.prog2 : this.prog;
     const chord = prog[Math.floor(this.bar / 2) % prog.length];
 
-    const dens = p.rain * thin;
+    const own = this.mode !== 2 || (this.file && this.file.along), dens = own ? p.rain * thin : 0;
     if (dens > 0.02) {
       for (const m of this.motif) {
         if (m.s === s32 && m.w <= dens * 1.15 && r() < 0.35 + dens * 0.75) {
@@ -332,7 +383,7 @@ class GardenEngine {
       if (r() < 0.86) this.note(this.degToMidi(chord + W.deg * 2) + 12, 0.24 + 0.3 * r() * (W.left > 2 ? 1 : 0.5));
       if (r() < 0.28) W.dir = -W.dir;
       W.deg += W.dir * (r() < 0.8 ? 1 : 2); if (W.deg > 5) { W.deg = 4; W.dir = -1; } if (W.deg < -2) { W.deg = -1; W.dir = 1; }
-    } else if (W.left <= 0 && this.step % 4 === 0 && r() < p.wander * 0.22 * thin) {
+    } else if (W.left <= 0 && this.step % 4 === 0 && own && r() < p.wander * 0.22 * thin) {
       W.left = 5 + Math.floor(r() * 10); W.gap = r() < 0.6 ? 2 : r() < 0.6 ? 1 : 3; W.dir = r() < 0.5 ? 1 : -1; W.deg = Math.floor(r() * 4) - 1;
     }
     if (this.bar % 4 === 3 && s16 === 15) {      // the motif changes slowly
@@ -569,7 +620,7 @@ class GardenEngine {
       this.arcPos += n / sr / secs;
       if (this.rec && this.rec.len) this.arcPos = Math.min(1, this.arcPos);
       else if (this.arcPos >= 1) this.arcPos = 0.12;
-      const dtb = n / sr, nat = p.nature;
+      const dtb = n / sr, nat = this.mode !== 2 || (this.file && this.file.along) ? p.nature : 0;
       if (nat > 0.01) {
         if (r() < nat * nat * 6 * dtb) { this.ping(); if (r() < 0.3) this.ping(); }
         if (r() < nat * 16 * dtb) this.wild(0, nat * (0.02 + 0.05 * r() * r()));            // the brook babbles
@@ -591,6 +642,8 @@ class GardenEngine {
     }
 
     this.renderWild(n);
+    this.renderSamples(n);
+    this.renderFile(n);
 
     // The stream: the source plus what flows back
     let z = 0;
@@ -605,6 +658,8 @@ class GardenEngine {
     }
     this.colN += n;
     if (this.colN >= 1024) { this.out.env.push(this.colAcc, Math.min(1, this.colZ / 160)); this.colAcc = 0; this.colZ = 0; this.colN = 0; }
+
+    if (this.mode === 2 && this.playing) this.leaf();
 
     // Plants waiting for sound
     for (const e of this.plants) {
@@ -812,11 +867,12 @@ class GardenEngine {
 
   /* ----- recording ----- */
 
-  startRec(at, seconds) {
+  startRec(at, seconds, file) {
     if (this.rec) return;
-    this.rec = { at: Math.max(at, this.pos), len: seconds ? Math.round(seconds * this.sr) : 0, n: 0, l: new Float32Array(4096), r: new Float32Array(4096), stop: false, fade: 0 };
+    this.rec = { at: Math.max(at, this.pos), len: seconds ? Math.round(seconds * this.sr) : 0, file: !!file, n: 0, l: new Float32Array(4096), r: new Float32Array(4096), stop: false, fade: 0 };
     if (seconds) {                               // the postcard starts from the beginning
       this.arcPos = 0; this.step = -1; this.nextStep = this.rec.at;
+      if (this.file && this.mode === 2) { this.seek(this.file.start); this.file.hold = this.rec.at; }
       if (this.auto) for (const e of this.plants.filter(q => !q.held).slice(1)) this.removePlant(e.id);
     }
     if (!this.playing) { this.playing = true; this.nextStep = this.rec.at; }
@@ -829,7 +885,7 @@ class GardenEngine {
   }
   endRec() {
     const card = this.rec.len > 0; this.flushRec(); this.rec = null;
-    if (card) { this.playing = false; this.queue.length = 0; for (const v of this.voices) v.on = false; for (const q of this.sines) q.on = false; }
+    if (card) { this.playing = false; this.queue.length = 0; for (const v of this.voices) v.on = false; for (const v of this.svoices) v.on = false; for (const q of this.sines) q.on = false; }
     if (this.recOut) this.recOut(null, null, true);
   }
 
@@ -841,10 +897,15 @@ class GardenEngine {
       case 'param': if (m.name in this.p) this.p[m.name] = m.value; break;
       case 'params': Object.assign(this.p, m.values); break;
       case 'seed': this.reseed(m.seed); break;
-      case 'play': this.playing = m.on; if (m.on) { this.nextStep = this.pos; } else this.queue.length = 0; break;
+      case 'play': this.playing = m.on; if (m.on) { this.nextStep = this.pos; if (this.file && this.file.done) this.seek(this.file.start); } else this.queue.length = 0; break;
       case 'auto': this.auto = m.on; break;
       case 'arc': this.arcLen = m.seconds || 75; break;
       case 'note': this.note(m.midi != null ? m.midi : this.degToMidi(m.deg), m.vel || 0.8); break;
+      case 'mode': this.mode = m.mode; break;
+      case 'sample': this.smp = m.data ? { b: m.data, sr: m.sr, base: m.base, hold: m.hold } : null; break;
+      case 'file': this.file = m.l ? { l: m.l, r: m.r, n: m.l.length, gain: m.gain, i: 0, start: 0, loop: m.loop, along: m.along, to: -1, g: 0, hold: 0, done: false } : null; break;
+      case 'fileset': if (this.file) Object.assign(this.file, m.values); break;
+      case 'seek': if (this.file) { this.file.start = clamp(Math.floor(m.at * this.sr), 0, this.file.n - 1); this.seek(this.file.start); } break;
       case 'touch': this.touch(m.tid, m.on, m.u, m.v); break;
       case 'add': { this.addPlant(m.u, m.v, m.type, true); break; }
       case 'remove': this.removePlant(m.id); break;
@@ -853,12 +914,12 @@ class GardenEngine {
       case 'free': if (e) { e.held = false; this.out.dirty = true; } break;
       case 'capture': if (e) { e.held = true; this.capture(e); } break;
       case 'shuffle': if (e) { e.held = true; this.pattern(e); } break;
-      case 'rec': this.startRec(m.at || this.pos, m.seconds); break;
+      case 'rec': this.startRec(m.at || this.pos, m.seconds, m.file); break;
       case 'recstop': this.stopRec(); break;
     }
   }
   snapshot() {
-    const o = this.out, s = { env: o.env, notes: o.notes, hits: o.hits, level: this.level, arc: this.arcPos, step: this.step, clk: this.clk, playing: this.playing, pos: this.pos,
+    const o = this.out, s = { env: o.env, notes: o.notes, hits: o.hits, level: this.level, arc: this.arcPos, step: this.step, clk: this.clk, playing: this.playing, pos: this.pos, file: this.file ? this.file.i / this.sr : 0,
       heads: this.plants.map(e => (e.at + e.len16 - 1) % e.len16) };
     if (o.dirty) s.plants = this.plants.map(e => ({ id: e.id, u: e.u, v: e.v, type: e.type, held: e.held, size: e.size, level: e.level, prob: e.prob, renew: e.renew, pan: e.pan, mute: e.mute, wait: e.wait || !e.len, grow: e.grow, parts: e.sp ? e.sp.length : 0, len16: e.len16, pat: e.pat.slice(), semi: this.semi(e), wave: e.wave || null }));
     this.out = { env: [], notes: [], hits: [], dirty: false }; this.level = 0;
@@ -891,6 +952,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = GardenEngi
 
 /* ---------- AudioWorklet ---------- */
 if (typeof registerProcessor === 'function') {
+  // The microphone, passed on in small pieces.
+  registerProcessor('ear', class extends AudioWorkletProcessor {
+    constructor() { super(); this.b = new Float32Array(1024); this.n = 0; }
+    process(ins) {
+      const x = ins[0] && ins[0][0];
+      if (x) for (let i = 0; i < x.length; i++) { this.b[this.n++] = x[i]; if (this.n === 1024) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(1024); this.n = 0; } }
+      return true;
+    }
+  });
   registerProcessor('garden', class extends AudioWorkletProcessor {
     constructor(opt) {
       super();

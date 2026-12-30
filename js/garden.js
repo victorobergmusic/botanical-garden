@@ -176,7 +176,7 @@ class Garden {
     for (const w of this.wild) { const g = this.t - w.t, s = [L2, L3, w.c][0]; this.put(w.i, w.j, g < 0.5 ? '.' : '|', s); if (g > 0.5) this.put(w.i, w.j - 1, g < 1.1 ? '.' : '*o@%'[w.k], w.c); if (g > 1.6 && w.k > 1) { this.put(w.i - 1, w.j - 1, '(', w.c); this.put(w.i + 1, w.j - 1, ')', w.c); } else if (g > 1.6) this.put(w.i + (w.i % 2 ? 1 : -1), w.j, ',', L2); }
 
     // leaves with note names, on their way downstream
-    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * this.hw[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = [' {', ' <', ' (', ' ~'][l.k % 4] + l.text + ['}', '>', ')', '~'][l.k % 4] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], [RED, L3, YEL, VIO][l.k % 4]); }
+    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * this.hw[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = [' {', ' <', ' (', ' ~', ' ['][l.k] + l.text + ['}', '>', ')', '~', ']'][l.k] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], [RED, L3, YEL, VIO, RED][l.k]); }
     this.leaves = this.leaves.filter(l => this.flow - l.t < SECS + 1);
 
     // plants: root in the water, stem on the bank

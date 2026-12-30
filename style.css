@@ -68,11 +68,15 @@ h2{font:22px/1 var(--num);margin-bottom:12px}
 .pm{display:flex;align-items:center;gap:0}.pm button{width:38px;height:40px;border:1px solid var(--ink);font:16.5px/1 var(--num)}.pm output{min-width:58px;text-align:center;font:16.5px/1 var(--num)}
 .lab{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
 
-#p-source{display:grid;grid-template-columns:minmax(210px,300px) minmax(0,1fr);grid-template-rows:auto minmax(110px,1fr);gap:18px 28px}
-.voices button{display:grid;grid-template-columns:92px 1fr;width:100%;text-align:left;padding:13px 10px;border-top:1px solid var(--line)}.voices button:last-child{border-bottom:1px solid var(--line)}
+#p-source{display:grid;grid-template-columns:minmax(230px,310px) minmax(0,1fr);grid-template-rows:auto minmax(110px,1fr);gap:18px 28px}
+.modes{margin-bottom:12px}.modes button{flex:1;padding:0 6px}.modes+.voices>button:not(.b){display:grid;grid-template-columns:92px 1fr;width:100%;text-align:left;padding:13px 10px;border-top:1px solid var(--line)}.modes+.voices>button:not(.b):last-child{border-bottom:1px solid var(--line)}
+.wide{width:100%;margin:4px 0 8px}.fwave{width:100%;height:76px;display:block;border:solid var(--line);border-width:1px 0;touch-action:manipulation}.fname{font:16.5px/1.2 var(--num);margin:4px 0 8px;overflow-wrap:anywhere}
+.voices .pick{margin:4px 0}.voices .pick button{padding:0 9px}
 .voices b{font:16.5px/1.1 var(--num)}
-.keys{grid-column:1/-1;display:grid;grid-template-columns:repeat(15,minmax(0,1fr));border:1px solid var(--ink);min-height:110px;max-height:220px;touch-action:none}
+.keys{grid-column:2;display:grid;grid-template-columns:repeat(15,minmax(0,1fr));border:1px solid var(--ink);min-height:110px;max-height:220px;touch-action:none}
 .keys button{border-right:1px solid var(--line);display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;font:16.5px/1 var(--num);touch-action:none}.keys button.root{background:color-mix(in srgb,var(--ink) 15%,transparent)}.keys button.hit{background:var(--hot);color:var(--bg)}
+#p-source>:first-child{grid-row:1/3}
+header.file #meta{display:none}
 .pick{display:flex;flex-wrap:wrap;margin-bottom:12px}.pick button{height:40px;min-width:46px;padding:0 10px;border:1px solid var(--ink);margin:0 -1px -1px 0}
 .grid2{display:grid;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px}
 
@@ -105,5 +109,5 @@ dialog dl{display:grid;grid-template-columns:132px 1fr;gap:8px 14px;margin:14px 
 
 @media(max-width:1400px){#meta span{display:none}}
 @media(max-width:1130px){#meta{display:none}.row{gap:6px}.b,.seg button{padding:0 10px}.rec{min-width:132px}#s-trans span{display:none}.sl.mini#s-trans{grid-template-columns:0 64px 44px}nav button{padding:0 9px}h1{font-size:22px;margin-right:0}}
-@media(max-width:1000px){.r1{overflow-x:auto;scrollbar-width:none}.r2{height:auto;flex-wrap:wrap;padding-block:11px;row-gap:14px}#rec{flex:1}#macros{gap:12px}#macros .sl{gap:5px 4px}.row>*{flex:none}.row>.sp{flex:1 0 0}#s-trans{display:none}.row::-webkit-scrollbar{display:none}#p-source{grid-template-columns:1fr;grid-template-rows:auto}.keys{min-height:150px}}
+@media(max-width:1000px){.r1{overflow-x:auto;scrollbar-width:none}.r2{height:auto;flex-wrap:wrap;padding-block:11px;row-gap:14px}#rec{flex:1}#macros{gap:12px}#macros .sl{gap:5px 4px}.row>*{flex:none}.row>.sp{flex:1 0 0}#s-trans{display:none}.row::-webkit-scrollbar{display:none}#p-source{grid-template-columns:1fr;grid-template-rows:auto}#p-source>:first-child{grid-row:auto}.keys{grid-column:1}.keys{min-height:150px}}
 @media(max-width:700px){.r2 .sp{display:none}#rec{flex:1}#macros{grid-template-columns:repeat(3,minmax(0,1fr));height:calc(122px + var(--sb));gap:2px 16px}#main{bottom:calc(122px + var(--sb))}#insp{left:0;width:auto;top:auto;height:62%;border-left:0;border-top:2px solid var(--ink)}#toast,#cam{bottom:calc(136px + var(--sb))}#cam{width:130px}.clip,.grid2{grid-template-columns:1fr 1fr}.lane{grid-template-columns:104px minmax(0,1fr)}h1{font-size:22px}.keys{grid-template-columns:repeat(8,1fr)}.keys button{min-height:70px}}
