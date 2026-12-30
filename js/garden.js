@@ -4,20 +4,14 @@
  * right what was played eight seconds ago. The swell in the water is the actual
  * sound level in the buffer the plants drink from. The leaves drifting by are
  * notes: one leaf, one event.
- *
- * Bloom moves the picture from river to flowers: the water thins to a thread, the
- * plants grow, and every note leaves a flower that stays. The sound is not touched.
  */
 (function () {
 'use strict';
 const SECS = 8;
 const CHARS = [...new Set(" .,:;'`·-_~=+*#%&@xoO0123456789abcdefghijklmnopqrstuvwxyzåäöABCDEFGHIJKLMNPQRSTUVWXYZ/\\|<>()[]{}?!\"^$♣♠█▓▒░≈│║═╪─┌┐└┘├┤½×←→↑↓•°¤¨")];
-// The same signs in bold on a faint tint, for petals: '_' and the sign
-for (const c of "@%#*o&O8=()/\\|-~+v^°·:'") CHARS.push('_' + c);
 const IDX = {}; CHARS.forEach((c, i) => { IDX[c] = i; });
 // Inks: water in four strengths, soil, leaves in three, three flower colours
-const W0 = 0, W1 = 1, W2 = 2, W3 = 3, SOIL = 4, L1 = 5, L2 = 6, L3 = 7, RED = 8, YEL = 9, VIO = 10, F_RED = 11, F_YEL = 12, F_VIO = 13, F_ROSE = 14, F_ORG = 15, F_BLU = 16, STYLES = 17, PAPER = 17;   // six petal colours; PAPER is only the outline in the overlay
-const PETALS = { day: ['#dc3018', '#e59a00', '#7440cc', '#d42f80', '#ea660c', '#2467dc'], night: ['#ff6c50', '#ffd23f', '#b994ff', '#ff82bd', '#ff9f52', '#82b4ff'] }, TINT = 0.16;
+const W0 = 0, W1 = 1, W2 = 2, W3 = 3, SOIL = 4, L1 = 5, L2 = 6, L3 = 7, RED = 8, YEL = 9, VIO = 10, STYLES = 11;
 
 function hash(x, y) { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function noise(x, y) {
@@ -31,17 +25,11 @@ const BLOOM = [RED, L2, YEL, VIO, L3, YEL, VIO];         // vine, bamboo, dandel
 // How a leaf from each instrument looks: piano, string, kalimba, flute, yours, sine, analog, analog pad, bowl, claves, tingsha, log drum, rattle
 const LEAF = [[' {', '}', RED], [' <', '>', L3], [' (', ')', YEL], [' ~', '~', VIO], [' [', ']', RED], [' ', '', VIO], [' /', '|', YEL], [' /', '\\', YEL], [' ((', '))', VIO], [' |', '|', L3], [' *', '*', RED], [' #', '#', L3], [' :', ':', L3]];
 
-// The flower each instrument leaves in the meadow, in the same order: form, colour, size
-const FLOWER = [['daisy', F_ROSE, 1.1], ['star', F_BLU, 1.1], ['butter', F_YEL, 0.95], ['bell', F_VIO, 1], ['tulip', F_RED, 1.05], ['globe', F_BLU, 0.95], ['tulip', F_ORG, 1.05], ['poppy', F_RED, 1.35], ['lotus', F_ROSE, 1.3], ['spike', F_ORG, 0.9], ['star', F_YEL, 0.8], ['spike', F_VIO, 1.15], ['puff', F_YEL, 1.1]];
-const MEADOW = 96, STROKE = ['-', '\\', '|', '/'], ASPECT = 26 / 14;
-// Round flowers: petals, how deep they are cut, how pointed, size of the eye
-const ROUND = { daisy: [9, 0.5, 0.6, 0.3], star: [5, 0.28, 1.5, 0.22], butter: [5, 0.72, 0.5, 0.26], poppy: [4, 0.84, 0.5, 0.3], globe: [0, 1, 1, 0], puff: [0, 1, 1, 0.16], orchid: [5, 0.34, 0.9, 0.2] };
-
 class Garden {
   constructor(canvas) {
     this.c = canvas; this.g = canvas.getContext('2d', { alpha: false });
     this.env = new Float32Array(512); this.bri = new Float32Array(512); this.head = 0; this.headAt = 0; this.colSec = 1024 / 48000;
-    this.leaves = []; this.petals = []; this.flash = new Map(); this.flow = 0; this.speed = 0.15; this.t = 0; this.wild = []; this.meadow = []; this.b = 0; this.over = 0; this.place = 'middle'; this.line = false;
+    this.leaves = []; this.petals = []; this.flash = new Map(); this.flow = 0; this.speed = 0.15; this.t = 0; this.wild = [];
     this.colors = { bg: '#dddddd', ink: '#003333', water: '#114455', leaf: '#336633', soil: '#776644', red: '#cc3311', yel: '#bb8800', vio: '#553399' };
     this.stage = { top: 100, bottom: 100, right: 0 }; this.pos = new Map(); this.last = 0;
   }
@@ -50,29 +38,25 @@ class Garden {
     this.c.width = w * s; this.c.height = h * s; this.w = w; this.h = h;
     this.fs = 22; this.cw = 14; this.ch = 26;
     this.cols = Math.ceil(w * s / this.cw); this.rows = Math.ceil(h * s / this.ch);
-    this.ci2 = this.si2 = null; this.ci = new Uint8Array(this.cols * this.rows); this.si = new Uint8Array(this.cols * this.rows);
+    this.ci = new Uint8Array(this.cols * this.rows); this.si = new Uint8Array(this.cols * this.rows);
     this.shape(); this.makeAtlas(); this.paintLand();
   }
   setStage(st) { this.stage = st; if (this.cols) { this.shape(); this.paintLand(); } }
-  // bloom: on the screen. over: in the overlay video. place: where the stream runs. line: an outline in the overlay.
-  setLook({ bloom, over, place, line }) { const moved = place !== this.place, was = this.b; this.b = bloom; this.over = over; this.place = place; this.line = line; if (this.cols) { if (moved) this.shape(); if (moved || was !== bloom) this.paintLand(); } }
-  // The ground gives way in patches as the flowers take over.
-  ground(k, b) { return this.land[k] && (b < 0.03 || this.landS[k] !== SOIL && (b < 0.5 || Math.floor(k / this.cols) > this.T + 7) && noise((k % this.cols) * 0.055 + 31, Math.floor(k / this.cols) * 0.11) > 0.12 + b * 0.62); }
   setColors(c) { this.colors = c; if (this.cols) { this.makeAtlas(); this.paintLand(); } }
   mix(a, b, t) { const p = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)), A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join()})`; }
   makeAtlas() {
-    const { bg, water, leaf, soil, red, yel, vio } = this.colors, pet = PETALS[this.colors.night ? 'night' : 'day'], a = this.atlas = document.createElement('canvas');
+    const { bg, water, leaf, soil, red, yel, vio } = this.colors, a = this.atlas = document.createElement('canvas');
     a.width = CHARS.length * this.cw; a.height = STYLES * this.ch;
     const g = a.getContext('2d'); g.font = `${this.fs}px "Departure Mono", monospace`; g.textBaseline = 'alphabetic';
-    const fg = [this.mix(bg, water, 0.34), this.mix(bg, water, 0.6), this.mix(bg, water, 0.84), water, this.mix(bg, soil, 0.42), this.mix(bg, leaf, 0.42), this.mix(bg, leaf, 0.72), leaf, red, yel, vio, ...pet];
-    fg.forEach((f, s) => { CHARS.forEach((c, i) => { const bold = !!c[1]; if (bold) { if (s < L1) return; g.fillStyle = s > VIO ? this.mix(bg, pet[s - F_RED], TINT) : this.mix(bg, leaf, TINT); g.fillRect(i * this.cw, s * this.ch, this.cw, this.ch); c = c[1]; } g.fillStyle = f; g.save(); g.beginPath(); g.rect(i * this.cw, s * this.ch, this.cw, this.ch); g.clip(); g.fillText(c, i * this.cw, s * this.ch + 20); if (bold) { g.fillText(c, i * this.cw + 2, s * this.ch + 20); g.fillText(c, i * this.cw + 1, s * this.ch + 20); } g.restore(); }); });
+    const fg = [this.mix(bg, water, 0.34), this.mix(bg, water, 0.6), this.mix(bg, water, 0.84), water, this.mix(bg, soil, 0.42), this.mix(bg, leaf, 0.42), this.mix(bg, leaf, 0.72), leaf, red, yel, vio];
+    fg.forEach((f, s) => { g.fillStyle = f; CHARS.forEach((c, i) => { g.save(); g.beginPath(); g.rect(i * this.cw, s * this.ch, this.cw, this.ch); g.clip(); g.fillText(c, i * this.cw, s * this.ch + 20); g.restore(); }); });
   }
 
   /* ----- the ground: course of the stream, beds, paths ----- */
   shape() {
     const R = this.rows, C = this.cols, k = this.s / this.ch, t = this.stage.top * k, b = (this.h - this.stage.bottom) * k, H = this.H = Math.max(12, b - t); this.T = t; this.B = b;
     this.yc = new Float32Array(C); this.hw = new Float32Array(C); this.land = new Uint8Array(C * R); this.landS = new Uint8Array(C * R); this.beds = [];
-    for (let i = 0; i < C; i++) { const u = i / C; this.yc[i] = t + H * (this.place === 'low' ? 0.665 : this.place === 'high' ? 0.335 : 0.49) + H * (this.place === 'middle' ? 1 : 0.6) * (0.085 * Math.sin(u * 4.6 + 0.5) + 0.03 * Math.sin(u * 10.3 + 2)); this.hw[i] = H * (0.135 + 0.022 * Math.sin(u * 6.1 + 1.2) + 0.02 * u); }
+    for (let i = 0; i < C; i++) { const u = i / C; this.yc[i] = t + H * (0.49 + 0.085 * Math.sin(u * 4.6 + 0.5) + 0.03 * Math.sin(u * 10.3 + 2)); this.hw[i] = H * (0.135 + 0.022 * Math.sin(u * 6.1 + 1.2) + 0.02 * u); }
     const set = (i, j, c, s) => { i |= 0; j |= 0; if (i >= 0 && j >= 0 && i < C && j < R && Math.abs(j - this.yc[i]) > this.hw[i] + 0.6) { this.land[j * C + i] = IDX[c]; this.landS[j * C + i] = s; } };
     for (let i = 0; i < C; i++) for (let j = 0; j < R; j++) {
       const d = Math.abs(j - this.yc[i]) - this.hw[i]; if (d < 0) continue; const h = hash(i, j * 7 + 3), e = noise(i * 0.05 + 9, j * 0.1 + 4);
@@ -98,44 +82,30 @@ class Garden {
   paintLand() {
     const l = this.layer || (this.layer = document.createElement('canvas')); l.width = this.c.width; l.height = this.c.height; const g = l.getContext('2d');
     g.fillStyle = this.colors.bg; g.fillRect(0, 0, l.width, l.height);
-    for (let j = 0, k = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++, k++) if (this.ground(k, this.b)) g.drawImage(this.atlas, this.land[k] * 14, this.landS[k] * 26, 14, 26, i * 14, j * 26, 14, 26);
+    for (let j = 0, k = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++, k++) if (this.land[k]) g.drawImage(this.atlas, this.land[k] * 14, this.landS[k] * 26, 14, 26, i * 14, j * 26, 14, 26);
   }
 
   /* ----- for the transparent video: only the characters ----- */
   glyphs() {                                      // how much each character covers of its cell
     const c = document.createElement('canvas'), n = CHARS.length, out = new Uint8Array(n * 364); c.width = n * 14; c.height = 26; const g = c.getContext('2d', { willReadFrequently: true }); g.font = `${this.fs}px "Departure Mono", monospace`; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
-    CHARS.forEach((q, i) => { g.save(); g.beginPath(); g.rect(i * 14, 0, 14, 26); g.clip(); g.fillText(q[1] || q, i * 14, 20); if (q[1]) { g.fillText(q[1], i * 14 + 1, 20); g.fillText(q[1], i * 14 + 2, 20); } g.restore(); });
-    const d = g.getImageData(0, 0, n * 14, 26).data; for (let i = 0; i < n; i++) for (let y = 0; y < 26; y++) for (let x = 0; x < 14; x++) out[i * 364 + y * 14 + x] = Math.max(CHARS[i][1] ? Math.round(TINT * 255) : 0, d[(y * n * 14 + i * 14 + x) * 4 + 3]);
+    CHARS.forEach((q, i) => { g.save(); g.beginPath(); g.rect(i * 14, 0, 14, 26); g.clip(); g.fillText(q, i * 14, 20); g.restore(); });
+    const d = g.getImageData(0, 0, n * 14, 26).data; for (let i = 0; i < n; i++) for (let y = 0; y < 26; y++) for (let x = 0; x < 14; x++) out[i * 364 + y * 14 + x] = d[(y * n * 14 + i * 14 + x) * 4 + 3];
     return out;
   }
-  // A ring of two pixels around each character, inside its cell.
-  halos(g) { const o = new Uint8Array(g.length); for (let c = 1; c < CHARS.length; c++) if (!CHARS[c][1]) for (let y = 0; y < 26; y++) for (let x = 0; x < 14; x++) { const k = c * 364 + y * 14 + x; if (g[k]) continue; for (let b = -2; b <= 2 && !o[k]; b++) for (let a = -2; a <= 2; a++) if (y + b >= 0 && y + b < 26 && x + a >= 0 && x + a < 14 && g[k + b * 14 + a] > 127) { o[k] = 255; break; } } return o; }
-  inks() { const { bg, water, leaf, soil, red, yel, vio } = this.colors, b = this.over; return [[water, 0.34], [water, 0.6], [water, 0.84], [water, 1], [soil, 0.42], [leaf, 0.42 + 0.3 * b], [leaf, 0.72 + 0.28 * b], [leaf, 1], [red, 1], [yel, 1], [vio, 1], ...PETALS[this.colors.night ? 'night' : 'day'].map(c => [c, 1]), [bg, 0.75]].map(([c, a]) => [...[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), a]); }
-  cells(r0, rows) {
-    const b = this.over, ci = this.ci, si = this.si; if (b !== this.b && this.st) { this.ci = this.ci2 || (this.ci2 = new Uint8Array(ci.length)); this.si = this.si2 || (this.si2 = new Uint8Array(si.length)); this.compose(this.st, b, false); }
-    const o = new Uint16Array(rows * this.cols); for (let k = 0, q = r0 * this.cols; k < o.length; k++, q++) o[k] = this.ci[q] ? this.si[q] << 8 | this.ci[q] : this.ground(q, b) ? this.landS[q] << 8 | this.land[q] : 0;
-    this.ci = ci; this.si = si; return o;
-  }
+  inks() { const { water, leaf, soil, red, yel, vio } = this.colors; return [[water, 0.34], [water, 0.6], [water, 0.84], [water, 1], [soil, 0.42], [leaf, 0.42], [leaf, 0.72], [leaf, 1], [red, 1], [yel, 1], [vio, 1]].map(([c, a]) => [...[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), a]); }
+  cells(r0, rows) { const o = new Uint16Array(rows * this.cols); for (let k = 0, q = r0 * this.cols; k < o.length; k++, q++) o[k] = this.ci[q] ? this.si[q] << 8 | this.ci[q] : this.land[q] ? this.landS[q] << 8 | this.land[q] : 0; return o; }
 
   /* ----- in ----- */
   push(env) { for (let i = 0; i < env.length; i += 2) { this.head++; const k = this.head % 512; this.env[k] = Math.min(1, Math.pow(env[i] * 1.5, 0.55)); this.bri[k] = env[i + 1]; } if (env.length) this.headAt = performance.now(); }
   note(name, kind, midi) {                        // a note becomes a leaf in the stream, and sometimes a wildflower on land
     const v = clamp((78 - midi) / 30, -0.8, 0.8); this.leaves.push({ text: name, k: kind, t: this.flow, v: v * 0.8 + (hash(this.head, 5) - 0.5) * 0.2 }); if (this.leaves.length > 40) this.leaves.shift();
-    this.sow(kind, midi);
     if (Math.random() < 0.34 && this.wild.length < 90) for (let q = 0; q < 12; q++) {
       const i = Math.floor(Math.random() * this.cols), sd = Math.random() < 0.5 ? -1 : 1, j = Math.round(this.yc[i] + sd * (this.hw[i] + 2 + Math.random() * this.H * 0.3));
       if (j > this.T + 1 && j < this.B - 1 && !this.wild.some(w => Math.abs(w.i - i) < 3 && Math.abs(w.j - j) < 2)) { this.wild.push({ i, j, t: this.t, c: kind === 4 ? YEL : LEAF[kind][2], k: Math.floor(Math.random() * 4) }); break; }
     }
   }
   hit(id, w) { this.flash.set(id, Math.min(1.4, (this.flash.get(id) || 0) * 0.5 + 0.5 + w)); }
-  // Every note leaves a flower: the higher the note, the taller the stem. It takes the emptiest of a few places.
-  sow(kind, midi) {
-    const M = this.meadow, up = this.place === 'high' ? Math.random() < 0.45 : Math.random() < (this.place === 'low' ? 0.86 : 0.74); let best = null;
-    for (let q = 0; q < 14; q++) { const i = 3 + Math.random() * (this.cols - 7), r = clamp((midi - 44) / 56 + (Math.random() - 0.5) * 0.7, 0, 1); let d = 1e9; for (const m of M) if (m.up === up && !m.out) d = Math.min(d, Math.hypot((i - m.i) / ASPECT, (r - m.r) * this.H * 0.4)); if (!best || d > best.d) best = { i, r, d }; }
-    M.push({ i: best.i, r: best.r, up, kind, t: this.t, id: Math.floor(Math.random() * 1e6), q: Math.random(), z: Math.random(), out: 0 });
-    let n = 0; for (const m of M) if (!m.out) n++; if (n > MEADOW) M.find(m => !m.out).out = this.t;
-  }
-  clear() { this.meadow = []; this.wild = []; this.leaves = []; this.petals = []; }
+  clear() { this.wild = []; this.leaves = []; this.petals = []; }
 
   /* ----- coordinates ----- */
   // v is height as nine equal steps of pitch: 0 to 4/9 is the land above, the middle ninth the stream, 5/9 to 1 the land below. w is the place across the stream.
@@ -145,7 +115,7 @@ class Garden {
     return { u: clamp(i / this.cols, 0.01, 0.99), v: clamp(v, 0, 0.999), w: clamp((clamp(d, -0.92, 0.92) + 1) / 2, 0, 0.999), inside: Math.abs(d) < 1 };
   }
   // The root is always in the water, near the bank the plant stands on. s: how far out on land, -1 (top) to 1 (bottom).
-  anchor(u, v, b = 0) { const i = clamp(Math.round(u * this.cols), 0, this.cols - 1), k = (v - 0.5) * 18, s = Math.abs(k) <= 1 ? 0 : (k - Math.sign(k)) / 8; return { i, j: this.yc[i] + (s ? Math.sign(s) * (0.55 + 0.3 * Math.abs(s)) : clamp(k, -0.92, 0.92)) * this.hw[i] * (1 - 0.72 * b), s }; }
+  anchor(u, v) { const i = clamp(Math.round(u * this.cols), 0, this.cols - 1), k = (v - 0.5) * 18, s = Math.abs(k) <= 1 ? 0 : (k - Math.sign(k)) / 8; return { i, j: this.yc[i] + (s ? Math.sign(s) * (0.55 + 0.3 * Math.abs(s)) : clamp(k, -0.92, 0.92)) * this.hw[i], s }; }
   near(x, y, plants) {
     let best = null, bd = 40;
     for (const e of plants) { const p = this.pos.get(e.id); if (!p || p.ax == null) continue;
@@ -155,51 +125,7 @@ class Garden {
   put(i, j, c, s) { i = Math.round(i); j = Math.round(j); if (i < 0 || j < 0 || i >= this.cols || j >= this.rows) return; const q = IDX[c]; if (q == null) return; const k = j * this.cols + i; this.ci[k] = q; this.si[k] = s; }
   text(i, j, t, s) { let n = 0; for (const c of t) { if (c !== ' ') this.put(i + n, j, c, s); n++; } }
 
-  /* ----- flowers ----- */
-  pet(i, j, c, s) { this.put(i, j, '_' + c, s); }
-  // One flower head: centre, radius in rows, form, colour, how open (0 to 1), turn, a seed for its irregularities
-  flower(x, y, R, form, s, o = 1, a = 0, id = 0) {
-    x = Math.round(x); y = Math.round(y); R *= 0.45 + 0.55 * o; if (R < 0.7) { this.pet(x, y, 'o', s); return; }
-    if (form === 'bell') { const n = Math.max(2, Math.round(R * 1.5)); for (let r = 0; r <= n; r++) { const w = r === n ? 1 + R * 0.95 : 0.6 + R * 0.8 * Math.sqrt(r / n); for (let i = -Math.round(w); i <= Math.round(w); i++) { const e = Math.abs(i) === Math.round(w); this.pet(x + i, y - 1 + r, r === n ? (i % 2 ? 'v' : '~') : e ? (i < 0 ? '/' : '\\') : '|', s); } } this.put(x, y + n, 'o', F_YEL); return; }
-    if (form === 'tulip') { const n = Math.max(2, Math.round(R * 1.7)); for (let r = 0; r <= n; r++) { const w = Math.round((0.5 + R * 1.15 * Math.sin(Math.min(1, (r + 0.6) / n * 1.15) * 1.5)) * (r === n ? 0.6 + 0.5 * o : 1)); for (let i = -w; i <= w; i++) { if (r === n && (i + w) % 2) continue; this.pet(x + i, y + 1 - r, r === n ? '^' : i === -w ? '(' : i === w ? ')' : Math.abs(i) % 2 ? '%' : '|', s); } } return; }
-    if (form === 'spike') { const n = Math.round(R * 3.4); for (let r = 0; r <= n; r++) { const w = r > n * 0.8 ? 0 : r < n * 0.2 ? 1 : 1 + (R > 2 ? 1 : 0); for (let i = -w; i <= w; i++) this.pet(x + i, y + 1 - r, i ? (r % 2 ? (i < 0 ? '(' : ')') : '&') : '8', s); } return; }
-    if (form === 'lotus') { const W = R * 1.25; for (let j = -Math.ceil(R); j <= 1; j++) for (let i = -Math.ceil(W * ASPECT); i <= W * ASPECT; i++) { const ux = i / ASPECT / W, uy = -(j - 0.4) / R, r = Math.hypot(ux, uy); if (uy < -0.25) continue; const th = Math.atan2(uy, ux), p = Math.abs(Math.cos(th * 3.5 + 1.57)), e = 0.5 + 0.5 * Math.pow(p, 0.7); if (r > e) continue; if (r < 0.26) this.pet(x + i, y + j, '@', F_YEL); else this.pet(x + i, y + j, p < 0.4 ? (ux < 0 ? '\\' : '/') : r > e - 0.24 ? (Math.abs(ux) < 0.2 ? '^' : ux < 0 ? '(' : ')') : '%', s); } return; }
-    const [n, cut, pw, eye] = ROUND[form], W = Math.ceil(R * ASPECT);
-    for (let j = -Math.ceil(R); j <= Math.ceil(R); j++) for (let i = -W; i <= W; i++) {
-      const ux = i / ASPECT, r = Math.hypot(ux, j) / R; if (r > 1.04) continue; const th = Math.atan2(j, ux), p = n ? Math.abs(Math.cos((th - a) * n / 2)) : 1;
-      if (form === 'puff') { if (r < eye) this.pet(x + i, y + j, 'o', L3); else { const k = hash(i + id, j); if (r > 0.72 ? k > 0.18 : k > 0.5) this.pet(x + i, y + j, r > 0.72 ? '*' : STROKE[(Math.round(th / 0.7854) + 8) % 4], s); } continue; }
-      if (form === 'globe') { this.pet(x + i, y + j, (i + j) & 1 ? '*' : 'o', s); continue; }
-      if (r < eye || (r === 0)) { this.pet(x + i, y + j, r < eye * 0.55 ? '@' : 'o', form === 'orchid' ? F_RED : F_YEL); continue; }
-      const e = cut + (1 - cut) * Math.pow(p, pw); if (r > e) continue;
-      this.pet(x + i, y + j, form === 'poppy' ? (r > e - 0.22 ? '&' : '%') : form === 'butter' ? (r > e - 0.25 ? 'O' : '=') : p < 0.55 || r > e - 0.2 || form === 'daisy' ? STROKE[(Math.round(th / 0.7854) + 8) % 4] : '%', s);
-    }
-  }
-  // The meadow: what has been played so far, still standing.
-  flowers(b, hwV, wind) {
-    for (const m of this.meadow.slice().sort((p, q) => q.r - p.r)) {
-      if (m.q > b * 1.35) continue; const a = this.t - m.t, w = m.out ? Math.max(0, 1 - (this.t - m.out) / 3) : 1, g = clamp(a / 2.4, 0, 1) * w, o = clamp((a - 1.6) / 2.6, 0, 1) * w; if (g <= 0.02) continue;
-      const [form, col, size] = FLOWER[m.kind] || FLOWER[0], i = clamp(Math.round(m.i), 0, this.cols - 1), R = size * (0.95 + 1.15 * m.z * m.z + 0.35 * m.r) * (0.75 + 0.5 * b), ease = 1 - (1 - g) * (1 - g);
-      let foot, full; if (m.up) { foot = this.yc[i] - hwV[i]; full = Math.max(2, (foot - this.T - 1.5 - R * (form === 'spike' ? 3.4 : form === 'tulip' ? 1.9 : 1.1)) * (0.1 + 0.9 * m.r) * (0.4 + 0.6 * b)); }
-      else { const lo = this.yc[i] + hwV[i] + 3, hi = this.B - 1.5; foot = lo + (hi - lo) * (0.25 + 0.75 * m.z); full = Math.min(2 + 4 * m.r + 2 * R, foot - lo + 2); if (hi < lo) continue; }
-      const h = full * ease, sway = Math.sin(this.t * (0.45 + wind * 0.8) + m.id) * (0.3 + wind) * h / 9, lean = ((m.id % 9) - 4) * 0.9, X = r => m.i + lean * Math.sin(Math.min(1, r / Math.max(4, full)) * 1.57) * Math.min(1, full / 9) + sway * (r / h) * (r / h);
-      for (let r = 0; r < h; r++) { { const d = Math.round(X(r + 1)) - Math.round(X(r)); this.put(X(r), foot - r, d > 0 ? '/' : d < 0 ? '\\' : '|', L2); } if (r > 1 && r < h - 1.5 && (r + m.id) % 5 === 0) { const d = (r + m.id) % 2 ? 1 : -1; this.put(X(r) + d, foot - r, d > 0 ? '/' : '\\', L3); this.put(X(r) + d * 2, foot - r - 1, d > 0 ? '/' : '\\', L3); } }
-      if (o > 0) this.flower(X(h), foot - h, R, form, col, o, (m.id % 10) * 0.2, m.id % 97); else this.put(X(h), foot - h, 'o', L3);
-    }
-  }
-
   /* ----- the plants ----- */
-  // What each plant grows on top of itself when the garden is in bloom. b is how much, fl opens it as it plays.
-  crown(e, x, y, h, g, fl, sw, b) {
-    if (e.mute || b < 0.08 || g < 0.3) return; const top = Math.max(1, h * (0.25 + 0.75 * g)), o = clamp((g - 0.3) * 2, 0, 1) * clamp(0.62 + 0.45 * fl, 0, 1), X = (dx, r) => x + dx + sw * (r / h) * (r / h) * 3.2, H = (dx, r, R, form, s, a = 0) => this.flower(X(dx, r), y - r, R * (0.5 + 0.5 * b), form, s, o, a, e.id);
-    switch (e.type) {
-      case 0: for (let k = 0; k < 4; k++) { const r = top * (0.34 + 0.22 * k), d = k % 2 ? 1 : -1; for (let q = 1; q < 4; q++) this.put(X(d * q, r - 0.3 * q), y - r + 0.3 * q, d > 0 ? '~' : '~', L3); H(d * (4.2 + 1.8 * b), r, 2.3 - k * 0.18, 'butter', F_RED, k + e.id); } H(0, top + 0.6, 1.9, 'butter', F_RED, e.id); break;
-      case 1: [[-6, 0.55], [-3, 0.82], [0, 1], [3, 0.9], [6, 0.68]].forEach(([dx, m], q) => { const r = top * m; for (const d of [-1, 1]) for (let n = 1; n < 3 + 4 * b; n++) { this.put(X(dx + d * n, r), y - r - 1 + Math.abs(n - 2) * 0.45, n % 2 ? (d > 0 ? '/' : '\\') : '~', L3); } if (q % 2 === 0) H(dx, r + 1.8, 1.25, 'spike', F_ORG); }); break;
-      case 2: H(0, top + 0.6, 4.6, 'puff', F_YEL); H(5, Math.min(4, top * 0.4), 1.5, 'daisy', F_YEL); H(-5, Math.min(3, top * 0.3), 1.2, 'daisy', F_YEL); break;
-      case 4: for (const [dir, m] of [[-1.15, 0.62], [1.15, 0.7], [-0.75, 0.95], [0.75, 1.05], [-0.25, 1.2]]) { const q = Math.min(1, 0.2 + g * 0.8), dx = dir * q * h * 1.15, dy = top * m * Math.sin(q * 1.9); this.pet(X(dx, dy), y - dy, '@', L3); this.pet(X(dx, dy) - Math.sign(dir), y - dy, '(', L3); this.pet(X(dx, dy) + Math.sign(dir), y - dy, ')', L3); this.pet(X(dx, dy), y - dy - 1, '~', L3); } break;
-      case 5: for (let k = 0; k < 6; k++) { const dx = (k - 2.5) * 3.4, r = 3 + (hash(k, e.id) * 5 + 2) * b * g + 1.6 * (1 - Math.abs(k - 2.5) / 3); for (let q = 2; q < r; q++) this.put(X(dx, 0), y - q, '|', L2); this.flower(X(dx, 0), y - r, (1.1 + 0.7 * hash(e.id, k)) * (0.6 + 0.6 * b), k % 2 ? 'butter' : 'star', k % 3 ? F_YEL : F_ORG, o, k); } break;
-      case 6: { const dir = e.id % 2 ? 1 : -1, N = 4; for (let k = 0; k < N; k++) { const r = top * (0.36 + 0.21 * k), f = r / h, d = k % 2 ? 1 : -1, lit = fl > 0.12 && Math.floor((1.4 - fl) * 8) % N === k; H(dir * f * f * 5 + d * (2.4 + 1.8 * b), r, 2.6 - 0.25 * k, 'orchid', lit ? F_ROSE : F_VIO, 1.5708); } break; }
-    }
-  }
   plant(e, x, y, h, g, fl, sw) {                  // (x, y) is the foot, h full height in rows, g growth 0 to 1
     const T = this.t, bl = BLOOM[e.type], S = e.mute ? L1 : fl > 0.5 ? L3 : L2, D = e.mute ? L1 : L3, F = e.mute ? L1 : bl, top = Math.max(1, h * (0.25 + 0.75 * g));
     const bend = r => sw * (r / h) * (r / h) * 3.2, open = g > 0.55, r1 = k => hash(e.id * 13 + k, 7);
@@ -245,79 +171,66 @@ class Garden {
     const C = this.cols, R = this.rows, ci = this.ci, si = this.si, dt = Math.min(0.1, (now - this.last) / 1000 || 0.03); this.last = now; this.t += dt;
     this.speed += ((st.playing ? 1 : 0.16) - this.speed) * 0.06; this.flow += dt * this.speed;
     const cps = C / SECS, shift = this.flow * cps, lead = Math.min(3, (now - this.headAt) / 1000 / this.colSec), q = 1 + Math.round((1 - st.clk) * 3.4);
-    Object.assign(this, { cps, shift, lead, q }); this.st = st;
-    this.compose(st, this.b, true);
-    for (const id of this.pos.keys()) if (!st.plants.some(e => e.id === id)) { this.pos.delete(id); this.flash.delete(id); }
-    this.leaves = this.leaves.filter(l => this.flow - l.t < SECS + 1); this.petals = this.petals.filter(s => this.flow - s.t < (s.air ? 3.4 : 2.6)); this.meadow = this.meadow.filter(m => !m.out || this.t - m.out < 3);
-
-    // onto the canvas
-    const g = this.g, at = this.atlas, N = C * R; g.drawImage(this.layer, 0, 0);
-    // clear the ground behind plants so characters never overlap
-    g.fillStyle = this.colors.bg; for (let k = 0; k < N; k++) if (ci[k] && this.land[k]) g.fillRect((k % C) * 14, Math.floor(k / C) * 26, 14, 26);
-    for (let j = 0, k = 0; j < R; j++) for (let i = 0; i < C; i++, k++) if (ci[k]) g.drawImage(at, ci[k] * 14, si[k] * 26, 14, 26, i * 14, j * 26, 14, 26);
-    if (st.labels) this.signs(this.labels, st);
-  }
-
-  // Fills ci and si with one picture. b: bloom. main: the picture on the screen, which also moves things along.
-  compose(st, b, main) {
-    const C = this.cols, R = this.rows, ci = this.ci, si = this.si, { cps, shift, lead, q } = this; ci.fill(0);
-    // in bloom the stream is a thread that swells with the sound and where a root drinks
-    const hwV = this.hwV || (this.hwV = new Float32Array(4096)), thin = 1 - 0.86 * b;
-    for (let i = 0; i < C; i++) hwV[i] = this.hw[i] * thin;
-    if (b > 0) for (const e of st.plants) { const p = this.pos.get(e.id); if (!p) continue; const ax = p.u * C, w = b * (0.16 + 0.2 * Math.min(1, this.flash.get(e.id) || 0)); for (let i = Math.max(0, Math.floor(ax - 16)); i < Math.min(C, ax + 16); i++) hwV[i] = Math.min(this.hw[i], hwV[i] + this.hw[i] * w * Math.exp(-(((i - ax) / 6.5) ** 2))); }
+    ci.fill(0);
 
     // the water: the sound itself
     for (let i0 = 0; i0 < C; i0++) {
-      const i = i0 - (i0 % q), u = i / C, off = Math.sin(this.flow * 2.1 + i * 0.06) * st.sway * st.sway * 1.8 * (1 - 0.6 * b), yc = this.yc[i0] + off;
-      const fh = this.head + lead - 1 - u * SECS / this.colSec, k0 = Math.floor(fh), A = this.env[((k0 % 512) + 512) % 512], B = this.env[(((k0 + 1) % 512) + 512) % 512], a = k0 < 1 ? 0 : A + (B - A) * (fh - k0), br = this.bri[((k0 % 512) + 512) % 512] > 0.3, hw = hwV[i0] = Math.min(this.hw[i0], hwV[i0] + this.hw[i0] * b * 0.42 * a * a);
+      const i = i0 - (i0 % q), u = i / C, off = Math.sin(this.flow * 2.1 + i * 0.06) * st.sway * st.sway * 1.8, hw = this.hw[i0], yc = this.yc[i0] + off;
+      const fh = this.head + lead - 1 - u * SECS / this.colSec, k0 = Math.floor(fh), A = this.env[((k0 % 512) + 512) % 512], B = this.env[(((k0 + 1) % 512) + 512) % 512], a = k0 < 1 ? 0 : A + (B - A) * (fh - k0), br = this.bri[((k0 % 512) + 512) % 512] > 0.3;
       const j0 = Math.ceil(yc - hw), j1 = Math.floor(yc + hw);
       for (let jj = j0; jj <= j1; jj++) {
         if (jj < 0 || jj >= R) continue; const j = jj - (jj % q), v = (j - yc) / hw, av = Math.abs(v), k = jj * C + i0;
-        if (jj === j0 || jj === j1) { if (b > 0.03 && a < 0.3 && hash(i0 >> 3, jj) < b * 0.5) continue; ci[k] = IDX[hash(i0, jj) > 0.4 ? '-' : '~']; si[k] = W2; continue; }
+        if (jj === j0 || jj === j1) { ci[k] = IDX[hash(i0, jj) > 0.4 ? '-' : '~']; si[k] = W2; continue; }
         const x = i - shift * (st.cycle > 0.02 && hash(j, 77) < st.cycle * 0.45 ? -0.5 : 1) * (1 - 0.3 * v * v), w = a * 0.9 * (0.82 + 0.36 * noise(x * 0.2, j * 0.5));
         let c = 0, s = 0;
         if (av < w) {
-          const d = (1 - av / w) * (0.45 + a * 0.75) + (noise(x * 0.7, j * 1.3) - 0.5) * 0.4 - 0.34 * b;
+          const d = (1 - av / w) * (0.45 + a * 0.75) + (noise(x * 0.7, j * 1.3) - 0.5) * 0.4;
           if (d > 0.72) { c = br ? '%' : '#'; s = W3; } else if (d > 0.5) { c = br ? '*' : '+'; s = W3; } else if (d > 0.3) { c = br ? 'x' : '='; s = W2; } else if (d > 0.12) { c = '≈'; s = W2; } else { c = '~'; s = W1; }
-        } else { const n = noise(x * 0.09, j * 0.55 + 20) * 0.65 + noise(x * 0.24 + 7, j * 1.1) * 0.35 - 0.06 * b; if (n > 0.62) { c = '~'; s = W1; } else if (n > 0.53) { c = '-'; s = W0; } else if (n > 0.46) { c = '·'; s = W0; } }
+        } else { const n = noise(x * 0.09, j * 0.55 + 20) * 0.65 + noise(x * 0.24 + 7, j * 1.1) * 0.35; if (n > 0.62) { c = '~'; s = W1; } else if (n > 0.53) { c = '-'; s = W0; } else if (n > 0.46) { c = '·'; s = W0; } }
         if (c) { ci[k] = IDX[c]; si[k] = s; }
       }
     }
 
     // wildflowers: the memory of what has been played
-    if (b > 0.02) this.flowers(b, hwV, st.wind);
-    if (b < 0.3) for (const w of this.wild) { const g = this.t - w.t, s = [L2, L3, w.c][0]; this.put(w.i, w.j, g < 0.5 ? '.' : '|', s); if (g > 0.5) this.put(w.i, w.j - 1, g < 1.1 ? '.' : '*o@%'[w.k], w.c); if (g > 1.6 && w.k > 1) { this.put(w.i - 1, w.j - 1, '(', w.c); this.put(w.i + 1, w.j - 1, ')', w.c); } else if (g > 1.6) this.put(w.i + (w.i % 2 ? 1 : -1), w.j, ',', L2); }
+    for (const w of this.wild) { const g = this.t - w.t, s = [L2, L3, w.c][0]; this.put(w.i, w.j, g < 0.5 ? '.' : '|', s); if (g > 0.5) this.put(w.i, w.j - 1, g < 1.1 ? '.' : '*o@%'[w.k], w.c); if (g > 1.6 && w.k > 1) { this.put(w.i - 1, w.j - 1, '(', w.c); this.put(w.i + 1, w.j - 1, ')', w.c); } else if (g > 1.6) this.put(w.i + (w.i % 2 ? 1 : -1), w.j, ',', L2); }
 
     // leaves with note names, on their way downstream
-    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * hwV[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = LEAF[l.k][0] + l.text + LEAF[l.k][1] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], LEAF[l.k][2]); }
+    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * this.hw[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = LEAF[l.k][0] + l.text + LEAF[l.k][1] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], LEAF[l.k][2]); }
+    this.leaves = this.leaves.filter(l => this.flow - l.t < SECS + 1);
 
     // plants: root in the water, stem on the bank
     const labels = [];
     for (const e of st.plants) {
-      let p = this.pos.get(e.id); if (!p) this.pos.set(e.id, p = { u: e.u, v: e.v, g: 0 }); if (main) { p.u += (e.u - p.u) * 0.3; p.v += (e.v - p.v) * 0.3; p.g += (Math.max(0.12, e.grow) - p.g) * 0.05; }
-      const fl = this.flash.get(e.id) || 0; if (main) this.flash.set(e.id, fl * 0.86);
-      const { i: ax, j: ay, s: out } = this.anchor(p.u, p.v, b), up = p.v < 0.5, sel = e.id === st.sel, lily = e.type === 3;
-      const bx = lily ? ax : clamp(ax + (up ? 1 : 4), 6, C - 8), bank = this.yc[clamp(bx, 0, C - 1)] + (up ? -1 : 1) * this.hw[clamp(bx, 0, C - 1)] * (1 - 0.5 * b);
+      let p = this.pos.get(e.id); if (!p) this.pos.set(e.id, p = { u: e.u, v: e.v, g: 0 }); p.u += (e.u - p.u) * 0.3; p.v += (e.v - p.v) * 0.3; p.g += (Math.max(0.12, e.grow) - p.g) * 0.05;
+      const fl = this.flash.get(e.id) || 0; this.flash.set(e.id, fl * 0.86);
+      const { i: ax, j: ay, s: out } = this.anchor(p.u, p.v), up = p.v < 0.5, sel = e.id === st.sel, lily = e.type === 3;
+      const bx = lily ? ax : clamp(ax + (up ? 1 : 4), 6, C - 8), bank = this.yc[clamp(bx, 0, C - 1)] + (up ? -1 : 1) * this.hw[clamp(bx, 0, C - 1)];
       // on land it stands where it was put, always tall enough to reach the spot that was tapped
-      const by = lily ? ay : out < 0 ? bank - 1 + out * Math.max(0, bank - 1 - this.T - 9) : out > 0 ? Math.min(bank + Math.max(2, out * (this.B - bank)), this.B - 2) : up ? bank - 1 : Math.min(bank + 4, this.B - 3), h0 = up ? clamp(by - this.T - 2, 5, 13) : clamp(by - this.T - 6, 6, 11), h1 = up ? clamp(by - this.T - 6.5, 6, 13 + 9 * -out + 4 * hash(e.id, 3)) : clamp(by - this.T - 6, 8, 15 + 5 * hash(e.id, 3)), h = h0 + (h1 - h0) * b;
-      if (main) Object.assign(p, { ax, ay, bx, by, h: lily ? 2 : h });
+      const by = lily ? ay : out < 0 ? bank - 1 + out * Math.max(0, bank - 1 - this.T - 9) : out > 0 ? Math.min(bank + Math.max(2, out * (this.B - bank)), this.B - 2) : up ? bank - 1 : Math.min(bank + 4, this.B - 3), h = up ? clamp(by - this.T - 2, 5, 13) : clamp(by - this.T - 6, 6, 11);
+      Object.assign(p, { ax, ay, bx, by, h: lily ? 2 : h });
       const sw = Math.sin(this.t * (0.5 + st.wind) + e.id * 1.7 + ax * 0.03) * (0.25 + st.wind * 1.1) + (st.sway * 0.4) * Math.sin(this.t * 2.3 + e.id);
       // rings where the root drinks
       const rr = 1.3 + fl * 1.8 + (e.wait ? (this.t * 2) % 2 : 0); for (let a = 0; a < 12; a++) { const th = a / 12 * 6.283; this.put(ax + Math.cos(th) * rr * 1.9, ay + Math.sin(th) * rr, e.wait ? '.' : Math.abs(Math.cos(th)) > 0.6 ? (Math.cos(th) < 0 ? '(' : ')') : '-', sel ? RED : W3); }
       if (!lily) { const n = Math.max(1, Math.round(Math.abs(by - ay))); for (let s = 1; s <= n; s++) { const f = s / n; this.put(ax + (bx - ax) * f * f + Math.sin(s * 1.3 + e.id) * 0.6, ay + (by - ay) * f, hash(s, e.id) > 0.5 ? ':' : '|', sel ? RED : SOIL === 4 ? L2 : L2); } }
       this.put(ax, ay, e.wait ? '?' : 'o', sel ? RED : W3);
       this.plant(e, bx, by, h, p.g, fl, sw);
-      if (lily) { if (b > 0.08 && p.g > 0.3 && !e.mute) { const w = Math.round((3 + p.g * 4.5) * (1 + 0.8 * b)); for (let d = -w; d <= w; d++) this.pet(bx + d, by, Math.abs(d) === w ? (d < 0 ? '(' : ')') : '=', L3); this.flower(bx, by - 1.5, 4.2 * (0.45 + 0.55 * b), 'lotus', F_ROSE, clamp((p.g - 0.3) * 2, 0, 1) * clamp(0.62 + 0.45 * fl, 0, 1)); } }
-      else this.crown(e, bx, by, h, p.g, fl, sw, b);
-      if (!main) continue; labels.push({ e, p, up, sel, lily });
+      labels.push({ e, p, up, sel, lily });
       if (fl > 0.8 && this.petals.length < 90) for (let n = 0; n < 2; n++) this.petals.push({ i: ax, j: ay, v: (Math.random() - 0.5) * this.hw[ax] * 0.9, t: this.flow, c: '•*·o\':"'[e.type], s: BLOOM[e.type] });
       if (fl > 0.8 && e.type === 2 && this.petals.length < 90) this.petals.push({ i: bx, j: by - h * p.g, air: 1, v: Math.random() * 4 - 3, t: this.flow, c: '*', s: YEL });
     }
-    if (main) this.labels = labels;
+    for (const id of this.pos.keys()) if (!st.plants.some(e => e.id === id)) { this.pos.delete(id); this.flash.delete(id); }
 
     // petals: the plants' own sounds drift on
+    this.petals = this.petals.filter(s => this.flow - s.t < (s.air ? 3.4 : 2.6));
     for (const s of this.petals) { const a = this.flow - s.t, x = Math.round(s.i + a * cps * (s.air ? 0.45 : 1)); if (x < C && x >= 0) this.put(x, s.air ? s.j + s.v * a * 0.6 + Math.sin(a * 4 + s.v) : s.j - this.yc[clamp(s.i, 0, C - 1)] + this.yc[x] + s.v * Math.min(1, a), s.c, s.s); }
     for (const t of st.touches) { const ti = clamp(Math.round(t.u * C), 0, C - 1), p = { i: ti, j: this.yc[ti] + (t.w * 2 - 1) * this.hw[ti] }; for (let a = 0; a < 20; a++) this.put(p.i + Math.cos(a / 20 * 6.283) * 6.5, p.j + Math.sin(a / 20 * 6.283) * 3.5, '•', RED); this.put(p.i, p.j, '×', RED); }
+
+    // onto the canvas
+    const g = this.g, at = this.atlas, N = C * R; g.drawImage(this.layer, 0, 0);
+    // clear the ground behind plants so characters never overlap
+    g.fillStyle = this.colors.bg; for (let k = 0; k < N; k++) if (ci[k] && this.land[k]) g.fillRect((k % C) * 14, Math.floor(k / C) * 26, 14, 26);
+    for (let j = 0, k = 0; j < R; j++) for (let i = 0; i < C; i++, k++) if (ci[k]) g.drawImage(at, ci[k] * 14, si[k] * 26, 14, 26, i * 14, j * 26, 14, 26);
+    if (st.labels) this.signs(labels, st);
   }
 
   // signs, as in a botanical garden, and time along the stream

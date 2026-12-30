@@ -20,7 +20,7 @@ const el = (tag, props, ...kids) => { const n = document.createElement(tag); for
 /* ----- state ----- */
 const KEY = 'botanical-garden-1';
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, bloom: 0.4, over: 0.8, place: 'middle', line: false, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, added: [], mix: null, p: null }, saved, { film: 'off', page: 'garden' });
+const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, added: [], mix: null, p: null }, saved, { film: 'off', page: 'garden' });
 if (!Array.isArray(S.mix)) S.mix = [0, 1, 2, 3, ...S.added.map(i => 100 + i)];      // what plays in Mixed: built-in kinds, and 100 + the number of your own sounds
 if (S.mode === 'file') S.mode = 'ensemble';        // a file is not kept between visits
 if (S.len < 0) S.len = 75;
@@ -113,20 +113,7 @@ function pSlider(name, root, noNote) { const c = Object.assign({}, PARAMS[name],
 /* ----- header ----- */
 PAGES.forEach(([id, name], i) => $('tabs').append(el('button', { id: 't-' + id, onclick: () => go(id) }, el('b', {}, String(i + 1)), name)));
 function go(id) { S.page = id; PAGES.forEach(([p]) => { $('p-' + p).hidden = p !== id; $('t-' + p).setAttribute('aria-current', p === id ? 'page' : 'false'); }); if (id === 'herbarium') paintTape(); if (id === 'plants') paintPlants(); stage(); }
-// How the garden looks. While the overlay's own slider is moved, the screen shows the overlay's look for a moment.
-let peek = 0, peekT; const view = () => garden.setLook({ bloom: peek ? S.over : S.bloom, over: S.over, place: S.place, line: S.line });
-function paintLook() {
-  const river = v => (v < 0.02 ? 'river' : v > 0.98 ? 'full bloom' : pct(v)), sl = o => slider(el('div'), o);
-  $('look').replaceChildren(
-    sl({ name: 'Bloom', get: () => S.bloom, set: v => { S.bloom = v; peek = 0; view(); persist(); }, fmt: river, note: 'From river to flowers. It changes the picture, never the sound.' }),
-    sl({ name: 'Bloom in the overlay', get: () => S.over, set: v => { S.over = v; peek = 1; clearTimeout(peekT); peekT = setTimeout(() => { peek = 0; view(); }, 2500); view(); persist(); }, fmt: river, note: 'For + overlay. The garden shows it while you move this.' }),
-    el('div', { class: 'lab' }, el('span', {}, 'Stream'), el('div', { class: 'seg' }, ...['low', 'middle', 'high'].map(p => el('button', { class: S.place === p ? 'on' : '', 'aria-pressed': S.place === p, disabled: !!recState, onclick: () => { S.place = p; view(); persist(); paintLook(); } }, p)))),
-    el('div', { class: 'lab' }, el('span', {}, 'Outline in the overlay'), el('button', { class: 'b', 'aria-pressed': S.line, onclick: () => { S.line = !S.line; view(); persist(); paintLook(); } }, S.line ? 'on' : 'off')),
-    sl({ name: 'Transparency of the pages', max: 0.8, get: () => S.trans, set: v => { S.trans = v; look(); persist(); }, fmt: v => Math.round(v * 100) + '%' }));
-}
-function openLook(on) { $('look').hidden = !on; $('view').setAttribute('aria-expanded', on); $('view').setAttribute('aria-pressed', on); if (on) paintLook(); }
-$('view').onclick = () => openLook($('look').hidden);
-addEventListener('pointerdown', e => { if (!$('look').hidden && !e.target.closest('#look, #view')) { openLook(false); if (e.target === $('garden')) e.stopPropagation(); } }, true);   // that tap only closes the panel
+slider($('s-trans'), { name: 'Transparency', max: 0.8, get: () => S.trans, set: v => { S.trans = v; look(); persist(); }, fmt: v => Math.round(v * 100) + '%' });
 LENS.forEach(([v, t]) => $('len').append(el('button', { onclick: () => { S.len = v; send({ k: 'arc', seconds: arcSeconds() }); paintTop(); persist(); } }, t)));
 FILM.forEach(([v, t]) => $('film').append(el('button', { onclick: () => setFilm(v) }, t)));
 ['rain', 'stream', 'cutting', 'growth', 'cycle', 'mist'].forEach(n => $('macros').append(pSlider(n, null, true)));
@@ -148,7 +135,7 @@ function paintTop() {
 function paintMeta() { $('meta').replaceChildren(`Seed ${String(S.seed).padStart(4, '0')}`, el('span', {}, `, ${S.mode === 'file' && file ? 'a file' : S.mode === 'sampler' && sound() ? sound().name.toLowerCase() : voiceName().toLowerCase()} in ${NOTES[S.p.root]}, ${SCALES[S.p.scale]}`)); }
 function look() {
   const r = document.documentElement; r.classList.toggle('night', S.night); r.style.setProperty('--t', Math.round((1 - S.trans) * 100) + '%'); $('night').setAttribute('aria-pressed', S.night);
-  const c = getComputedStyle(r), g = k => c.getPropertyValue(k).trim(); garden.setColors({ night: S.night, bg: g('--bg'), ink: g('--ink'), water: g('--water'), leaf: g('--leaf'), soil: g('--soil'), red: g('--hot'), yel: g('--yel'), vio: g('--vio') }); view();
+  const c = getComputedStyle(r), g = k => c.getPropertyValue(k).trim(); garden.setColors({ bg: g('--bg'), ink: g('--ink'), water: g('--water'), leaf: g('--leaf'), soil: g('--soil'), red: g('--hot'), yel: g('--yel'), vio: g('--vio') });
   document.querySelector('meta[name=theme-color]').content = g('--bg'); if ($('p-herbarium').hidden === false) paintTape();
 }
 function paintAll() { sliders.forEach(s => s.paint()); paintTop(); paintMeta(); paintSource(); paintKeys(); paintPlants(); }
@@ -358,14 +345,13 @@ async function startRec() {
   const at = ctx.currentTime + 0.12;
   if (S.film === 'overlay') { try { recState.ov = new Overlay.Film(garden, OVERLAY_MAX); recState.at = at; if (!secs || secs > OVERLAY_MAX) toast('The overlay video covers the first two minutes. The sound records to the end.', null, 8000); } catch (e) { toast('The overlay could not start. Audio is recording as usual.'); } }
   else if (S.film !== 'off' && video) { try { video.start(S.film); recState.video = true; } catch (e) { toast('The video could not start. Audio is recording as usual.'); } }
-  garden.meadow = []; paintLook();                 // a postcard begins with an empty meadow
   tape.stop(); if (recState.over) tape.play(ctx, out, 0, at);
   send({ k: 'rec', time: at, seconds: secs, file: S.len < 0 }); $('start').hidden = true; paintTop();
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
 function stopRec() { if (recState && !recState.stopping) { recState.stopping = true; send({ k: 'recstop' }); } }
 async function finishRec() {
-  const r = recState; if (!r) return; recState = null; paintLook(); tape.stop(); if (wake) { wake.release().catch(() => {}); wake = null; }
+  const r = recState; if (!r) return; recState = null; tape.stop(); if (wake) { wake.release().catch(() => {}); wake = null; }
   if (!S.layers) tape.tracks.forEach(t => { t.mute = true; });
   const t = tape.add(`seed ${String(S.seed).padStart(4, '0')}`, r.chunks, ctx.sampleRate); live.track = t; paintTop();
   if (r.video) { await new Promise(q => setTimeout(q, 250)); t.video = await video.stop(); Rec.store.put(t); }
