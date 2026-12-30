@@ -40,7 +40,7 @@ const DEFAULTS = {
   tempo: 76, root: 2, scale: 0, voice: 4,
   rain: 0.5, register: 0.45, light: 0.45, nature: 0.35, wander: 0.4, direct: 0.32,
   cutting: 0.4, growth: 0.4, wind: 0.4, stream: 1, cycle: 0.15, sway: 0.25, mist: 0.4,
-  echo: 0.3, autumn: 0.12, volume: 0.8, swing: 0.2,
+  echo: 0.3, autumn: 0.12, volume: 0.8, swing: 0.2, mix: 0.5,
 };
 
 function rngFrom(seed) {
@@ -184,7 +184,9 @@ class GardenEngine {
     this.voices = Array.from({ length: 9 }, () => new Voice(sr));
     this.pings = Array.from({ length: 10 }, () => ({ a: 0, b: 0, c1: 0, c2: 0, g: 0, pan: 0.5 }));
     this.mode = 0;                               // 0 instruments, 1 your own sound, 2 a file
-    this.smp = null; this.svoices = Array.from({ length: 12 }, () => ({ on: false }));
+    this.sounds = new Map(); this.current = 0; this.added = [];   // your sounds, the one in the sampler, those in this patch
+    this.wet = 1; this.dry = 0;
+    this.svoices = Array.from({ length: 12 }, () => ({ on: false }));
     this.file = null; this.leafAt = 0; this.nextLeaf = 0;
     this.fauna = Array.from({ length: 12 }, () => ({ on: false }));
     this.sines = Array.from({ length: 48 }, () => ({ on: false }));
@@ -195,7 +197,7 @@ class GardenEngine {
 
     this.bs = 128;
     const mk = () => new Float32Array(this.bs);
-    this.back = mk(); this.src = mk(); this.dl = mk(); this.dr = mk(); this.gl = mk(); this.gr = mk();
+    this.back = mk(); this.fl = mk(); this.fr = mk(); this.src = mk(); this.dl = mk(); this.dr = mk(); this.gl = mk(); this.gr = mk();
 
     this.clk = 1; this.clkPhase = 0; this.dip = 1; this.dipUntil = 0;
     this.dec = { l: 0, r: 0, pl: 0, pr: 0, fl: 0, fr: 0, gl: 0, gr: 0 };
@@ -259,10 +261,11 @@ class GardenEngine {
     return 48 + this.p.root + Math.round(this.p.register * 2) * 12 + oct * 12 + sc[i];
   }
   note(midi, vel, kind) {
-    if (this.smp && (kind === 5 || (kind == null && this.mode === 1))) { this.playSample(midi, vel); return; }
     let v = this.voices.find(x => !x.on);
     if (!v) { v = this.voices.reduce((a, b) => (a.t > b.t ? a : b)); }
-    let k = kind == null ? this.p.voice : kind;
+    let k = kind == null ? (this.mode === 1 && this.sounds.has(this.current) ? 100 + this.current : this.p.voice) : kind;
+    if (k === 4 && this.added.length && this.rnd() < this.added.length / (this.added.length + 3)) k = 100 + this.added[Math.floor(this.rnd() * this.added.length)];
+    if (k >= 100) { if (this.sounds.has(k - 100)) { this.playSample(k - 100, midi, vel); return; } k = 4; }
     if (k >= 4) k = midi < 55 ? [0, 1, 3][Math.floor(this.rnd() * 3)] : [0, 0, 1, 1, 2, 2, 3][Math.floor(this.rnd() * 7)];
     v.start(k, 440 * Math.pow(2, (midi - 69) / 12), vel, this.p.light, this.rnd);
     this.out.notes.push(midi, k);
@@ -279,8 +282,8 @@ class GardenEngine {
   }
 
   // Your own sound, played at the speed that gives the wanted note.
-  playSample(midi, vel) {
-    const S = this.smp, v = this.svoices.find(x => !x.on) || this.svoices.reduce((a, b) => (a.t > b.t ? a : b)), l = this.p.light;
+  playSample(id, midi, vel) {
+    const S = this.sounds.get(id), v = this.svoices.find(x => !x.on) || this.svoices.reduce((a, b) => (a.t > b.t ? a : b)), l = this.p.light;
     v.on = true; v.b = S.b; v.pos = 1; v.t = 0; v.rate = Math.pow(2, (midi - S.base) / 12) * S.sr / this.sr; v.vel = vel; v.pan = 0.25 + this.rnd() * 0.5;
     v.hold = S.hold * this.sr; v.fc = l >= 0.5 ? 1 : 1 - Math.exp(-TAU * 18000 * Math.pow(2, (l - 0.5) * 9) / this.sr); v.z = 0;
     this.out.notes.push(midi, 4);
@@ -304,13 +307,13 @@ class GardenEngine {
   seek(to) { if (this.file) { this.file.to = clamp(Math.floor(to), 0, this.file.n - 1); this.file.done = false; } }
   renderFile(n) {
     const F = this.file; if (!F || this.mode !== 2 && F.g <= 0) return;
-    const src = this.src, dl = this.dl, dr = this.dr, on = this.playing && this.mode === 2 && !F.done, k = F.gain / 32768;
+    const src = this.src, fl = this.fl, fr = this.fr, on = this.playing && this.mode === 2 && !F.done, k = F.gain / 32768;
     for (let i = 0; i < n; i++) {
       const go = on && F.to < 0 && !F.done && this.pos + i >= F.hold;
       F.g = go ? Math.min(1, F.g + 0.004) : Math.max(0, F.g - 0.004);
       if (F.to >= 0 && F.g <= 0) { F.i = F.to; F.to = -1; }
       if (F.g <= 0) continue;
-      const l = F.l[F.i] * k * F.g, r = F.r[F.i] * k * F.g; src[i] += (l + r) * 0.5; dl[i] += l; dr[i] += r;
+      const l = F.l[F.i] * k * F.g, r = F.r[F.i] * k * F.g; src[i] += (l + r) * 0.5; fl[i] = l; fr[i] = r;
       if (++F.i >= F.n) { F.i = F.n - 1; if (F.loop && !(this.rec && this.rec.file)) F.i = F.start; else { F.done = true; F.g = 0; } }
     }
   }
@@ -606,7 +609,7 @@ class GardenEngine {
   block(L, R, o, n) {
     const sr = this.sr, p = this.p, sm = this.sm, r = this.rnd;
     const src = this.src, dl = this.dl, dr = this.dr, gl = this.gl, gr = this.gr;
-    src.fill(0); dl.fill(0); dr.fill(0); gl.fill(0); gr.fill(0);
+    this.fl.fill(0); this.fr.fill(0); src.fill(0); dl.fill(0); dr.fill(0); gl.fill(0); gr.fill(0);
     const kk = 1 - Math.exp(-n / (0.03 * sr));
     for (const k in sm) sm[k] += (p[k] - sm[k]) * kk;
 
@@ -750,6 +753,8 @@ class GardenEngine {
     const fb = 0.28 + sm.echo * 0.42;
     const rt = 0.9 + sm.mist * 5.5, damp = 0.32 - sm.mist * 0.08, F = this.fdn, fo = this.fo, fg = this.fg;
     const depth = sm.sway * sm.sway * 0.0052 * sr, base = 0.012 * sr;
+    const near = (v, t) => (Math.abs(t - v) < 0.0005 ? t : v + (t - v) * 0.12), mx = clamp(p.mix, 0, 1), file = this.mode === 2;
+    this.wet = near(this.wet, !file || mx >= 1 ? 1 : mx <= 0 ? 0 : Math.sin(mx * Math.PI / 2)); this.dry = near(this.dry, !file || mx >= 1 ? 0 : (mx <= 0 ? 1 : Math.cos(mx * Math.PI / 2)) * sm.volume * 1.25);
     const gateT = this.playing ? 1 : 0, slit = sm.autumn;
 
     if (slit > 0.02 && this.playing) {
@@ -840,6 +845,8 @@ class GardenEngine {
       this.lev += (e2 - this.lev) * (e2 > this.lev ? 0.0008 : 0.00006);
       const gr2 = this.lev > 0.03 ? Math.pow(0.03 / this.lev, 0.36) : 1;
       l = soft(hl * gr2); rr = soft(hr * gr2);
+      // Dry and wet: the file goes straight here, past everything above. Equal power in between.
+      if (this.mode === 2 || this.wet !== 1) { l = lid(l * this.wet + this.fl[i] * this.dry); rr = lid(rr * this.wet + this.fr[i] * this.dry); }
 
       if (this.rec) {
         const R0 = this.rec, t = this.pos + i - R0.at;
@@ -902,7 +909,8 @@ class GardenEngine {
       case 'arc': this.arcLen = m.seconds || 75; break;
       case 'note': this.note(m.midi != null ? m.midi : this.degToMidi(m.deg), m.vel || 0.8); break;
       case 'mode': this.mode = m.mode; break;
-      case 'sample': this.smp = m.data ? { b: m.data, sr: m.sr, base: m.base, hold: m.hold } : null; break;
+      case 'sound': if (m.data) this.sounds.set(m.sound, { b: m.data, sr: m.sr, base: m.base, hold: m.hold }); else this.sounds.delete(m.sound); break;
+      case 'use': this.current = m.current; this.added = m.added.slice(); break;
       case 'file': this.file = m.l ? { l: m.l, r: m.r, n: m.l.length, gain: m.gain, i: 0, start: 0, loop: m.loop, along: m.along, to: -1, g: 0, hold: 0, done: false } : null; break;
       case 'fileset': if (this.file) Object.assign(this.file, m.values); break;
       case 'seek': if (this.file) { this.file.start = clamp(Math.floor(m.at * this.sr), 0, this.file.n - 1); this.seek(this.file.start); } break;
@@ -938,6 +946,9 @@ function fft(re, im) {
 function herm(a, b, c, d, t) {
   const c1 = (c - a) * 0.5, c2 = a - 2.5 * b + 2 * c - 0.5 * d, c3 = 0.5 * (d - a) + 1.5 * (b - c);
   return ((c3 * t + c2) * t + c1) * t + b;
+}
+function lid(x) {                                // untouched up to 0.9, never above 1
+  const a = Math.abs(x); return a <= 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1));
 }
 function soft(x) {                               // linear up to 0.6, soft ceiling at 0.97
   const a = Math.abs(x); if (a < 0.6) return x;

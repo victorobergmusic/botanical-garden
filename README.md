@@ -31,8 +31,8 @@ The plants have their roots in the water. They drink a short cutting from the st
 The Source page has three modes.
 
 - **Instruments**: the built-in ensemble.
-- **Sampler**: record up to six seconds with the microphone. The silence is trimmed, the pitch is found and the sound is tuned, so C on the keys is a true C. Knocks and noise without a clear pitch play as they are. Six sounds are kept in the browser.
-- **File**: play an MP3 or WAV of up to eight minutes through the garden instead of the ensemble. Source level sets how much of the dry file you hear. Choose File as the recording length to process it to the end. The file never leaves your device.
+- **Sampler**: record up to six seconds with the microphone. The silence is trimmed, the pitch is found and the sound is tuned, so C on the keys is a true C. Knocks and noise without a clear pitch play as they are. Six sounds are kept in the browser. *Add to instruments* puts a sound among the instruments of the current patch, where it can play alone or join Mixed. A new seed starts from the built-in ones again.
+- **File**: play an MP3 or WAV of up to eight minutes through the garden instead of the ensemble. Dry / wet goes from the untouched file, past the whole garden, to only what the plants make of it. Choose File as the recording length to process it to the end. The file never leaves your device.
 
 ## Record
 

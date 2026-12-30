@@ -18,7 +18,7 @@ const el = (tag, props, ...kids) => { const n = document.createElement(tag); for
 /* ----- state ----- */
 const KEY = 'botanical-garden-1';
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, p: null }, saved, { film: 'off', page: 'garden' });
+const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, added: [], p: null }, saved, { film: 'off', page: 'garden' });
 if (S.mode === 'file') S.mode = 'ensemble';        // a file is not kept between visits
 if (S.len < 0) S.len = 75;
 // Settings saved by the first, Swedish version keep working.
@@ -57,7 +57,7 @@ async function audio() {
   }
   node.connect(out); garden.colSec = 1024 / ctx.sampleRate;
   try { video = new Rec.Video(ctx, garden); out.connect(video.dest); } catch (e) { video = null; }
-  send({ k: 'params', values: S.p }); send({ k: 'seed', seed: S.seed }); send({ k: 'auto', on: S.auto }); send({ k: 'arc', seconds: arcSeconds() }); sendSound(); sendMode();
+  send({ k: 'params', values: S.p }); send({ k: 'seed', seed: S.seed }); send({ k: 'auto', on: S.auto }); send({ k: 'arc', seconds: arcSeconds() }); sounds.forEach(sendSound); sendMode();
   await resumed;
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume(); });
@@ -118,7 +118,7 @@ FILM.forEach(([v, t]) => $('film').append(el('button', { onclick: () => setFilm(
 $('auto').onclick = () => { S.auto = !S.auto; send({ k: 'auto', on: S.auto }); paintTop(); persist(); };
 $('play').onclick = $('start').onclick = async () => { await audio(); tape.stop(); if (recState) return stopRec(); send({ k: 'play', on: !live.playing }); $('start').hidden = true; };
 $('night').onclick = () => { S.night = !S.night; look(); persist(); };
-$('seed').onclick = async () => { S.seed = 1 + Math.floor(Math.random() * 9998); Object.assign(S.p, E.seedling(S.seed), { volume: S.p.volume }); send({ k: 'params', values: S.p }); garden.clear(); send({ k: 'clear' }); send({ k: 'seed', seed: S.seed }); live.sel = null; persist(); paintAll(); await audio(); if (!live.playing && !recState) { $('start').hidden = true; tape.stop(); send({ k: 'play', on: true }); } };
+$('seed').onclick = async () => { S.seed = 1 + Math.floor(Math.random() * 9998); Object.assign(S.p, E.seedling(S.seed), { volume: S.p.volume }); S.added = []; sendMode(); send({ k: 'params', values: S.p }); garden.clear(); send({ k: 'clear' }); send({ k: 'seed', seed: S.seed }); live.sel = null; persist(); paintAll(); await audio(); if (!live.playing && !recState) { $('start').hidden = true; tape.stop(); send({ k: 'play', on: true }); } };
 $('rec').onclick = () => (recState ? stopRec() : startRec());
 
 function paintTop() {
@@ -129,7 +129,7 @@ function paintTop() {
   $('rec').classList.toggle('live', !!recState); if (!recState) $('rec').textContent = 'Record';
   if (live.playing) $('start').hidden = true;
 }
-function paintMeta() { $('meta').replaceChildren(`Seed ${String(S.seed).padStart(4, '0')}`, el('span', {}, `, ${S.mode === 'file' && file ? 'a file' : S.mode === 'sampler' && sound() ? sound().name.toLowerCase() : VOICES[S.p.voice][0].toLowerCase()} in ${NOTES[S.p.root]}, ${SCALES[S.p.scale]}`)); }
+function paintMeta() { $('meta').replaceChildren(`Seed ${String(S.seed).padStart(4, '0')}`, el('span', {}, `, ${S.mode === 'file' && file ? 'a file' : S.mode === 'sampler' && sound() ? sound().name.toLowerCase() : voiceName().toLowerCase()} in ${NOTES[S.p.root]}, ${SCALES[S.p.scale]}`)); }
 function look() {
   const r = document.documentElement; r.classList.toggle('night', S.night); r.style.setProperty('--t', Math.round((1 - S.trans) * 100) + '%'); $('night').setAttribute('aria-pressed', S.night);
   const c = getComputedStyle(r), g = k => c.getPropertyValue(k).trim(); garden.setColors({ bg: g('--bg'), ink: g('--ink'), water: g('--water'), leaf: g('--leaf'), soil: g('--soil'), red: g('--hot'), yel: g('--yel'), vio: g('--vio') });
@@ -212,7 +212,10 @@ source.append(el('div', {}, el('h2', {}, 'Source'), modeBox, voiceBox), el('div'
 function paintSource() {
   modeBox.replaceChildren(...MODES.map(([m, t]) => el('button', { class: S.mode === m ? 'on' : '', 'aria-pressed': S.mode === m, onclick: () => setMode(m) }, t)));
   if (S.mode === 'sampler') paintSampler(); else if (S.mode === 'file') paintFile();
-  else voiceBox.replaceChildren(...VOICES.map(([a, b], i) => el('button', { class: S.p.voice === i ? 'on' : '', 'aria-pressed': S.p.voice === i, onclick: () => { setP('voice', i); paintSource(); paintMeta(); } }, el('b', {}, a), b)));
+  else {
+    const row = (v, a, b) => el('button', { class: S.p.voice === v ? 'on' : '', 'aria-pressed': S.p.voice === v, onclick: () => { setP('voice', v); paintSource(); paintMeta(); } }, el('b', {}, a), b), own = sounds.filter(s => S.added.includes(s.id));
+    voiceBox.replaceChildren(...VOICES.map(([a, b], i) => row(i, a, i === 4 && own.length ? 'everyone, and yours' : b)), ...own.map(s => row(100 + s.id, s.name, s.pitched ? 'your sound, tuned' : 'your sound')));
+  }
   rootBox.replaceChildren(...NOTES.map((n, i) => el('button', { class: S.p.root === i ? 'on' : '', onclick: () => { setP('root', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
   scaleBox.replaceChildren(...SCALES.map((n, i) => el('button', { class: S.p.scale === i ? 'on' : '', onclick: () => { setP('scale', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
 }
@@ -227,9 +230,10 @@ let sounds = [], mic = null, file = null;
 const sound = () => sounds.find(s => s.id === S.sound) || null;
 const noteName = m => NOTES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
 function setMode(m) { if (mic || recState && S.len < 0) return; S.mode = m; if (m !== 'file' && S.len < 0) S.len = 75; sendMode(); persist(); paintSource(); paintMeta(); paintTop(); }
-function sendMode() { send({ k: 'mode', mode: S.mode === 'file' && file ? 2 : S.mode === 'sampler' && sound() ? 1 : 0 }); }
-function sendSound() { const s = sound(); if (!s) return send({ k: 'sample', data: null }); const d = Ear.cut(s); send({ k: 'sample', data: d, sr: s.sr, base: Ear.base(s), hold: s.hold }, [d.buffer]); }
-let soundT; const changed = s => { sendSound(); clearTimeout(soundT); soundT = setTimeout(() => Ear.bank.put(s), 400); };
+const voiceName = () => { const v = S.p.voice, s = v >= 100 && sounds.find(q => q.id === v - 100); return s ? s.name : VOICES[v < 5 ? v : 4][0]; };
+function sendMode() { send({ k: 'use', current: S.sound || 0, added: S.added }); send({ k: 'mode', mode: S.mode === 'file' && file ? 2 : S.mode === 'sampler' && sound() ? 1 : 0 }); }
+function sendSound(s) { const d = Ear.cut(s); send({ k: 'sound', sound: s.id, data: d, sr: s.sr, base: Ear.base(s), hold: s.hold }, [d.buffer]); }
+let soundT; const changed = s => { sendSound(s); clearTimeout(soundT); soundT = setTimeout(() => Ear.bank.put(s), 400); };
 async function sample() {
   if (mic) return mic.stop && mic.stop();
   if (recState) return toast('Finish the recording first.');
@@ -241,12 +245,18 @@ async function sample() {
     if (!data) return done('Nothing was heard. Try again, a little closer.');
     const p = Ear.pitch(data, ctx.sampleRate), pitched = p.midi != null && p.conf >= 0.4, id = Math.max(0, ...sounds.map(s => s.id)) + 1;
     const s = { id, name: `Sound ${id}`, data, sr: ctx.sampleRate, midi: p.midi, pitched, corr: 0, oct: 0, a: 0, b: 1, hold: clamp(data.length / ctx.sampleRate, 0.1, 2.5) };
-    sounds.push(s); S.sound = id; S.mode = 'sampler'; Ear.bank.put(s); sendSound(); sendMode(); persist(); done(); paintMeta(); hear();
+    sounds.push(s); S.sound = id; S.mode = 'sampler'; Ear.bank.put(s); sendSound(s); sendMode(); persist(); done(); paintMeta(); hear();
   };
   try { end = await Ear.listen(ctx, (l, t) => { if (mic) { mic.level = Math.max(l, mic.level * 0.8); mic.sec = t; } }, finish); mic.stop = finish; paintSource(); }
   catch (e) { done(e && e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it for this page and tap Sample again.' : 'No microphone is available here. Open the instrument in Safari.'); }
 }
-const hear = () => { audio(); send({ k: 'note', midi: 60, vel: 1, kind: 5 }); };
+const hear = () => { audio(); send({ k: 'note', midi: 60, vel: 1, kind: 100 + S.sound }); };
+// Adding a sound puts it among the instruments of this patch. A new seed starts from the built-in ones again.
+function toggleAdded(s) {
+  const has = S.added.includes(s.id); S.added = has ? S.added.filter(i => i !== s.id) : [...S.added, s.id];
+  if (has) { if (S.p.voice === 100 + s.id) setP('voice', 4); } else { setP('voice', 100 + s.id); S.mode = 'ensemble'; }
+  sendMode(); persist(); paintSource(); paintMeta(); paintTop(); toast(has ? `${s.name} is no longer an instrument here.` : `${s.name} is now an instrument in this patch. Choose Mixed to hear it with the others.`);
+}
 function wave(d, a, b) { const p = Ear.peaks(d, 60); return el('div', { class: 'wave', 'aria-hidden': 'true' }, ...[...p].map((v, i) => { const u = el('u'); u.style.height = clamp(Math.sqrt(v) * 120, 4, 100) + '%'; if (i / 60 < a || i / 60 >= b) u.style.opacity = 0.25; return u; })); }
 function stepper(text, get, mv) { const o = el('output', {}, get()); return el('div', { class: 'lab' }, el('span', {}, text), el('div', { class: 'pm' }, el('button', { 'aria-label': `${text} down`, onclick: () => { mv(-1); o.textContent = get(); } }, '-'), o, el('button', { 'aria-label': `${text} up`, onclick: () => { mv(1); o.textContent = get(); } }, '+'))); }
 function paintSampler() {
@@ -258,14 +268,15 @@ function paintSampler() {
     else {
       const cents = s.midi == null ? 0 : Math.round((s.midi - Math.round(s.midi)) * 100), say = el('p', { class: 'habit' });
       const tell = () => { say.textContent = !s.pitched ? 'Played without tuning. Middle C is the sound as you recorded it.' : `Heard ${noteName(s.midi + s.corr)}${Math.abs(cents) > 2 ? `, ${Math.abs(cents)} cents ${cents > 0 ? 'sharp' : 'flat'}` : ''}. Tuned so that C is a true C.`; }; tell();
-      if (sounds.length > 1) kids.push(el('div', { class: 'pick' }, ...sounds.map(q => el('button', { class: q === s ? 'on' : '', 'aria-pressed': q === s, onclick: () => { S.sound = q.id; sendSound(); sendMode(); persist(); paintSource(); paintMeta(); hear(); } }, q.name))));
+      if (sounds.length > 1) kids.push(el('div', { class: 'pick' }, ...sounds.map(q => el('button', { class: q === s ? 'on' : '', 'aria-pressed': q === s, onclick: () => { S.sound = q.id; sendMode(); persist(); paintSource(); paintMeta(); hear(); } }, q.name))));
       const w = el('div', {}, wave(s.data, s.a, s.b)), trim = () => w.replaceChildren(wave(s.data, s.a, s.b)), sec = s.data.length / s.sr, at = v => (v * sec).toFixed(2) + ' s';
       kids.push(w, say, el('div', { class: 'btns', style: 'margin:0 0 6px' }, el('button', { class: 'b', onclick: hear }, 'Hear C'), s.midi == null ? el('button', { class: 'b', disabled: true }, 'No clear pitch') : el('button', { class: 'b', 'aria-pressed': s.pitched, onclick: () => { s.pitched = !s.pitched; changed(s); paintSource(); hear(); } }, 'Tuned')),
+        el('button', { class: 'b wide', 'aria-pressed': S.added.includes(s.id), onclick: () => toggleAdded(s) }, S.added.includes(s.id) ? 'Remove from instruments' : 'Add to instruments'),
         s.pitched ? stepper('Heard note', () => noteName(s.midi + s.corr), d => { s.corr = clamp(s.corr + d, -12, 12); changed(s); tell(); hear(); }) : null,
         stepper('Octave', () => semiText(s.oct), d => { s.oct = clamp(s.oct + d, -3, 3); changed(s); hear(); }),
         slider(el('div'), { name: 'Start', max: 0.95, fmt: at, get: () => s.a, set: v => { s.a = Math.min(v, s.b - 0.03); changed(s); trim(); } }), slider(el('div'), { name: 'End', min: 0.05, fmt: at, get: () => s.b, set: v => { s.b = Math.max(v, s.a + 0.03); changed(s); trim(); } }),
         slider(el('div'), { name: 'Note length', min: 0.05, max: 6, fmt: v => v.toFixed(2) + ' s', get: () => s.hold, set: v => { s.hold = v; changed(s); } }),
-        el('button', { class: 'b wide', onclick: () => { sounds = sounds.filter(q => q !== s); clearTimeout(soundT); Ear.bank.del(s.id); S.sound = sounds.length ? sounds[sounds.length - 1].id : null; sendSound(); sendMode(); persist(); paintSource(); paintMeta(); toast(`${s.name} deleted.`, [['Undo', () => { sounds.push(s); sounds.sort((a, b) => a.id - b.id); Ear.bank.put(s); S.sound = s.id; sendSound(); sendMode(); persist(); paintSource(); paintMeta(); }]]); } }, 'Delete this sound'));
+        el('button', { class: 'b wide', onclick: () => { const was = S.added.includes(s.id), voice = S.p.voice; sounds = sounds.filter(q => q !== s); clearTimeout(soundT); Ear.bank.del(s.id); S.sound = sounds.length ? sounds[sounds.length - 1].id : null; S.added = S.added.filter(i => i !== s.id); if (voice === 100 + s.id) setP('voice', 4); send({ k: 'sound', sound: s.id, data: null }); sendMode(); persist(); paintSource(); paintMeta(); toast(`${s.name} deleted.`, [['Undo', () => { sounds.push(s); sounds.sort((a, b) => a.id - b.id); Ear.bank.put(s); S.sound = s.id; if (was) { S.added.push(s.id); setP('voice', voice); } sendSound(s); sendMode(); persist(); paintSource(); paintMeta(); }]]); } }, 'Delete this sound'));
     }
   }
   voiceBox.replaceChildren(...kids.filter(Boolean));
@@ -283,7 +294,7 @@ async function load(f) {
   for (let i = 0; i < n; i++) { const x = L[i], y = R[i], m = Math.max(Math.abs(x), Math.abs(y)); if (m > pk) pk = m; sq += (x * x + y * y) / 2; l[i] = clamp(x, -1, 1) * 32767; r[i] = clamp(y, -1, 1) * 32767; }
   if (pk < 0.0005) return toast('That file is silent.');
   file = { name: f.name.replace(/\.[^.]+$/, ''), sec: b.duration, start: 0, pk: Ear.peaks(L, 400), loop: file ? file.loop : true, along: file ? file.along : false };
-  send({ k: 'file', l, r, loop: file.loop, along: file.along, gain: Math.min(0.75 / pk, 0.11 / Math.sqrt(sq / n)) }, [l.buffer, r.buffer]);
+  send({ k: 'file', l, r, loop: file.loop, along: file.along, gain: Math.min(0.72 / pk, 0.11 / Math.sqrt(sq / n)) }, [l.buffer, r.buffer]);
   S.mode = 'file'; live.at = 0; sendMode(); send({ k: 'play', on: true }); $('start').hidden = true; hideToast(); paintSource(); paintMeta(); paintTop();
 }
 function paintFile() {
@@ -292,8 +303,8 @@ function paintFile() {
   const c = el('canvas', { id: 'fwave', class: 'fwave', 'aria-label': 'Tap to choose where the file starts' }), t = v => mmss(v);
   c.onclick = e => { if (recState) return; file.start = clamp(e.offsetX / c.clientWidth, 0, 0.995) * file.sec; live.at = file.start; send({ k: 'seek', at: file.start }); };
   const flip = (name, k) => el('button', { class: 'b', 'aria-pressed': file[k], onclick: () => { file[k] = !file[k]; send({ k: 'fileset', values: { [k]: file[k] } }); paintSource(); } }, name);
-  voiceBox.replaceChildren(el('p', { class: 'fname' }, file.name), c, el('p', { class: 'habit', id: 'ftime' }, t(live.at)), el('div', { class: 'btns', style: 'margin:0 0 10px' }, flip('Loop', 'loop'), flip('Ensemble joins', 'along')), pick,
-    el('p', { class: 'habit' }, 'Tap the waveform to set where it starts. Source level is the dry file: at 0 you hear only what the garden makes of it. Choose File as the length to record it to the end.'));
+  voiceBox.replaceChildren(el('p', { class: 'fname' }, file.name), c, el('p', { class: 'habit', id: 'ftime' }, t(live.at)), slider(el('div'), { name: 'Dry / wet', fmt: v => (v <= 0.004 ? 'dry' : v >= 0.996 ? 'wet' : Math.round(v * 100) + '% wet'), get: () => S.p.mix, set: v => setP('mix', v < 0.01 ? 0 : v > 0.99 ? 1 : v) }), el('p', { class: 'habit' }, 'Dry is the file as it is, past the whole garden. Wet is only what the plants make of it.'), el('div', { class: 'btns', style: 'margin:0 0 10px' }, flip('Loop', 'loop'), flip('Ensemble joins', 'along')), pick,
+    el('p', { class: 'habit' }, 'Tap the waveform to set where it starts. Choose File as the length to record it to the end.'));
   drawFile();
 }
 function drawFile() {
@@ -393,7 +404,7 @@ function drawLanes() {
 let toastT; const hideToast = () => { $('toast').hidden = true; };
 function toast(text, acts, ms) { const t = $('toast'); t.replaceChildren(el('span', {}, text), ...(acts || []).map(([n, f]) => el('button', { class: 'b', onclick: () => { hideToast(); f(); } }, n)), acts ? el('button', { class: 'b', 'aria-label': 'Close', onclick: hideToast }, '×') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms || (acts ? 12000 : 4500)); }
 $('help').onclick = () => { $('info').replaceChildren(el('h2', {}, 'How to tend the garden'), el('p', {}, 'A small ensemble plays at the source. The sound flows downstream to the right and is gone after eight seconds. Every leaf is a note. The plants drink whatever drifts past their roots, and they are what you hear.'),
-  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. The upper bank sounds bright, the lower bank dark.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned and becomes the instrument.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
+  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. The upper bank sounds bright, the lower bank dark.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned, and you can add it to the instruments of this patch.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble, with a dry / wet control.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
 addEventListener('keydown', e => { if (e.target.closest('dialog') || e.metaKey || e.ctrlKey) return; if (e.key === ' ') { e.preventDefault(); $('play').click(); } else if (e.key === 'r') $('rec').click(); else if (e.key >= '1' && e.key <= '5') go(PAGES[e.key - 1][0]); });
 
 /* ----- drawing ----- */
@@ -415,7 +426,7 @@ window.garden = { S, live, tape, view: garden, send: m => send(m) };
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('33px "Departure Mono"', 'A≈█♣│'), document.fonts.load('14px "Spline Mono"')]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
   size(); look(); paintAll(); go('garden'); requestAnimationFrame(frame);
-  sounds = ((await Ear.bank.all()) || []).sort((a, b) => a.id - b.id); if (S.sound && !sound()) S.sound = null; if (ctx) { sendSound(); sendMode(); } paintSource(); paintMeta();
+  sounds = ((await Ear.bank.all()) || []).sort((a, b) => a.id - b.id); if (S.sound && !sound()) S.sound = null; S.added = S.added.filter(i => sounds.some(s => s.id === i)); if (S.p.voice >= 100 && !S.added.includes(S.p.voice - 100)) S.p.voice = 4; if (ctx) { sounds.forEach(sendSound); sendMode(); } paintSource(); paintMeta();
   await tape.load(); if (S.page === 'herbarium') paintTape();
   if ('serviceWorker' in navigator && !window.claude && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
