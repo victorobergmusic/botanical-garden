@@ -371,7 +371,7 @@ async function develop(t, film) {
   } catch (e) { toast('The overlay video could not be made. The sound is in the Herbarium.'); }
   if (awake) awake.release().catch(() => {});
 }
-const fname = (t, ext) => `botanical-garden-${(t ? t.name : 'mix').replace(/\s+/g, '-')}-${new Date().toLocaleDateString('sv-SE')}${t ? '-' + t.id : ''}.${ext}`;
+const fname = (t, ext) => `${(t ? t.name : 'mix').replace(/\s+/g, '-')}-${new Date().toLocaleDateString('sv-SE')}${t ? '-' + t.id : ''}.${ext}`;
 const why = e => (e && (e.name === 'AbortError' || e.code === 'declined') ? 'Nothing was saved.' : e && e.name === 'NotAllowedError' ? 'Your file is ready.' : (e && !e.code && !(e instanceof DOMException) && e.message) || 'The file could not be saved.');
 async function deliver(blob, name) { try { toast(await Rec.save(blob, name)); } catch (e) { toast(why(e), [[e && e.name === 'NotAllowedError' ? 'Save' : 'Try again', () => deliver(blob, name)]]); } }
 async function exportWav(t) { const plain = t && !t.a && !t.fin && !t.fout && !t.rev && t.gain === 1 && t.b >= t.l.length / t.sr - 0.001; const b = plain ? Rec.wav(t.l, t.r, t.sr) : await tape.bounce(t); if (!b) return toast('No track is switched on.'); return deliver(b, fname(t, 'wav')); }
