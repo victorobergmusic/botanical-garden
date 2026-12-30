@@ -47,7 +47,7 @@ function line(s, so, ss, d, o, st) {
 function dct(s, d) { for (let j = 0; j < 8; j++) line(s, j * 8, 1, tmp, j * 8, 1); for (let i = 0; i < 8; i++) line(tmp, i, 8, d, i, 8); }
 
 /* ----- pictures ----- */
-// spec: { cols, rows, glyphs: Uint8Array (n x 364 coverage), inks: [[r, g, b, strength]] }. A cell is ink << 8 | character.
+// spec: { cols, rows, glyphs: Uint8Array (n x 364 coverage), inks: [[r, g, b, strength]], halos: the same for an outline in the last ink, or null }. A cell is ink << 8 | character.
 class Coder {
   constructor(spec) {
     Object.assign(this, spec); this.w = this.cols * CW; this.h = this.rows * CH; this.mw = Math.ceil(this.w / 16); this.mh = Math.ceil(this.h / 16);
@@ -59,7 +59,7 @@ class Coder {
     this.m = new Float64Array(64); this.f = new Float64Array(64); this.acc = [0, 1, 2].map(() => new Float64Array(64)); this.bits = new Bits(1 << 18);
   }
   slice(s, cells) {
-    const { cols, rows, glyphs, cov, ink } = this, W = s.n * 16, X = s.x * 16, Y = s.y * 16, i0 = Math.floor(X / CW), i1 = Math.min(cols - 1, Math.floor((X + W - 1) / CW)), j0 = Math.floor(Y / CH), j1 = Math.min(rows - 1, Math.floor((Y + 15) / CH));
+    const { cols, rows, glyphs, halos, cov, ink } = this, paper = this.inks.length - 1, W = s.n * 16, X = s.x * 16, Y = s.y * 16, i0 = Math.floor(X / CW), i1 = Math.min(cols - 1, Math.floor((X + W - 1) / CW)), j0 = Math.floor(Y / CH), j1 = Math.min(rows - 1, Math.floor((Y + 15) / CH));
     // unchanged since the last picture: use the same bytes again
     const n = (i1 - i0 + 1) * (j1 - j0 + 1), was = s.was; let same = !!was, p = 0;
     if (same) for (let j = j0; j <= j1 && same; j++) for (let i = i0; i <= i1; i++) if (was[p++] !== cells[j * cols + i]) { same = false; break; }
@@ -69,7 +69,7 @@ class Coder {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const c = cells[j * cols + i], g = (c & 255) * CW * CH, st = c >> 8; if (!g) continue;
       const ya = Math.max(Y, j * CH), yb = Math.min(Y + 16, j * CH + CH), xa = Math.max(X, i * CW), xb = Math.min(X + W, i * CW + CW);
-      for (let y = ya; y < yb; y++) for (let x = xa, o = (y - Y) * W + xa - X, a = g + (y - j * CH) * CW + xa - i * CW; x < xb; x++, o++, a++) { cov[o] = glyphs[a]; ink[o] = st; }
+      for (let y = ya; y < yb; y++) for (let x = xa, o = (y - Y) * W + xa - X, a = g + (y - j * CH) * CW + xa - i * CW; x < xb; x++, o++, a++) { if (glyphs[a] || !halos) { cov[o] = glyphs[a]; ink[o] = st; } else { cov[o] = halos[a]; ink[o] = paper; } }
     }
     // colour: every ink in a block is one transform, and the colour channels are multiples of it
     const { m, f, acc, bl } = this, act = this.act; act.length = 0; const black = Math.round(-224 * 8 * 2 / this.q);
@@ -144,10 +144,10 @@ function movie(w, h, frames, pictures, l, r, sr) {
       box('minf', head, box('hdlr', n4(0), s4('dhlrurl '), n4(0, 0, 0), Uint8Array.of(11), s4('DataHandler')), box('dinf', box('dref', n4(0, 1, 12), s4('url '), n4(1))), box('stbl', box('stsd', n4(0, 1), stsd), ...tables))));
   const nm = 'Apple ProRes 4444', cname = new Uint8Array(32); cname[0] = nm.length; cname.set(s4(nm), 1);
   const ap4h = box('ap4h', n4(0), n2(0, 1), n2(0, 0), s4('bgrd'), n4(0, 1023), n2(w, h), n4(0x480000, 0x480000, 0), n2(1), cname, n2(32, 0xffff), box('fiel', Uint8Array.of(1, 0)), box('colr', s4('nclc'), n2(1, 1, 1)), box('pasp', n4(1, 1)));
-  const in24 = box('in24', n4(0), n2(0, 1), n2(1, 0), n4(0), n2(2, 16, 0xfffe, 0), n4(sr * 65536 >>> 0), n4(1, 3, 6, 2), box('wave', box('frma', s4('in24')), box('enda', n2(0)), n4(8, 0)), box('chan', n4(0, 0x650002, 0, 0)));
+  const in24 = box('in24', n4(0), n2(0, 1), n2(1, 0), n4(0), n2(2, 16, 0, 0), n4(sr * 65536 >>> 0), n4(1, 3, 6, 2), box('wave', box('frma', s4('in24')), box('enda', n2(0)), n4(8, 0)), box('chan', n4(0, 0x650002, 0, 0)));
   const build = (vo, ao) => box('moov', box('mvhd', n4(0, 0, 0, sr, len, 65536), n2(256, 0), n4(0, 0, ...MATRIX, 0, 0, 0, 0, 0, 0, 3)),
     track(1, N * 1000, FPS * 1000, 0, 'vide', 'VideoHandler', box('vmhd', n4(1), n2(0, 0, 0, 0)), ap4h, [box('stts', n4(0, 1, N, 1000)), box('stsc', ...stsc(pictures.length, G, N - G * (pictures.length - 1))), box('stsz', n4(0, 0, N, ...frames)), co(vo)], w, h),
-    track(2, A, sr, 256, 'soun', 'SoundHandler', box('smhd', n4(0, 0)), in24, [box('stts', n4(0, 1, A, 1)), box('stsc', ...stsc(sound.length, per, A - per * (sound.length - 1))), box('stsz', n4(0, 1, A)), co(ao)], 0, 0));
+    track(2, A, sr, 256, 'soun', 'SoundHandler', box('smhd', n4(0, 0)), in24, [box('stts', n4(0, 1, A, 1)), box('stsc', ...stsc(sound.length, per, A - per * (sound.length - 1))), box('stsz', n4(0, 6, A)), co(ao)], 0, 0));
   const ftyp = box('ftyp', s4('qt  '), n4(0x20050300), s4('qt  ')), hl = big ? 16 : 8, zero = n => new Array(n).fill(0), base = ftyp.length + build(zero(pictures.length), zero(sound.length)).length + hl;
   const vo = [], ao = []; let o = base; for (let i = 0; i < K; i++) { if (pictures[i]) { vo.push(o); o += pic[i]; parts.push(pictures[i]); } if (sound[i]) { ao.push(o); o += sound[i].length; parts.push(sound[i]); } }
   const head = big ? cat([n4(1), s4('mdat'), n4(Math.floor((total + 16) / 4294967296), (total + 16) % 4294967296)]) : cat([n4(total + 8), s4('mdat')]);
@@ -166,7 +166,7 @@ class Film {
   constructor(view, limit) {
     const s = view.s / CH; this.view = view; this.r0 = Math.max(0, Math.ceil(view.stage.top * s)); this.rows = Math.floor(view.h * s - view.stage.bottom * s) - this.r0; this.cols = view.cols; this.all = view.rows;
     if (this.rows < 4) throw new Error('The garden is too small to film.');
-    this.max = limit * FPS; this.frames = []; this.spec = { cols: this.cols, rows: this.rows, glyphs: view.glyphs(), inks: view.inks() };
+    this.max = limit * FPS; this.frames = []; const glyphs = view.glyphs(); this.spec = { cols: this.cols, rows: this.rows, glyphs, halos: view.line ? view.halos(glyphs) : null, inks: view.inks() };
   }
   grab(t) {                                       // t: seconds into the take
     const v = this.view, k = Math.min(this.max, Math.floor(t * FPS) + 1); if (k <= this.frames.length || v.cols !== this.cols || v.rows !== this.all) return;

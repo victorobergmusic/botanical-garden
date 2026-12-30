@@ -26,9 +26,13 @@ The plants have their roots in the water. They drink a short cutting from the st
 - **Self-seeding** lets the garden plant and dig up by itself. Whatever you touch is left alone.
 - **New seed** gives a new key, tempo, ensemble and climate. The same number always gives the same starting point.
 
+## View: from river to flowers
+
+*Bloom* moves the picture from river to flowers without touching the sound. The stream thins to a thread that swells with the sound and where a root drinks, the plants grow and open their flowers as they play, and every note leaves a flower that stays: one shape and colour for each instrument, taller for higher notes. When you record, the meadow starts empty. There is one setting for the screen and one for the overlay video. *Stream* runs low, middle or high, for instance low along a horizon. *Outline* draws a thin edge around the characters in the overlay, for busy footage.
+
 ## Video with a transparent background
 
-Choose *+ overlay* before you record. You get the garden on its own, without background, signs or caption, as a layer to put on top of other footage. The file is a QuickTime movie in ProRes 4444 with an alpha channel (premultiplied on black) and the take's 24-bit sound, 15 pictures a second. It is made when the take is finished, so keep the garden open meanwhile. Expect about 10 MB per second. The picture covers the first two minutes of a take. Record in *Night* for light characters on dark footage.
+Choose *+ overlay* before you record. You get the garden on its own, without background, signs or caption, as a layer to put on top of other footage. The file is a QuickTime movie in ProRes 4444 with an alpha channel (premultiplied on black) and the take's 24-bit sound, 15 pictures a second. It is made when the take is finished, so keep the garden open meanwhile. Expect about 13 MB per second. The picture covers the first two minutes of a take. Record in *Night* for light characters on dark footage.
 
 ## The order of the effects
 
