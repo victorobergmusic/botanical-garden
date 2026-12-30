@@ -20,11 +20,15 @@ The plants have their roots in the water. They drink a short cutting from the st
 
 ## Play
 
-- **Tap** in the garden to plant. Where you tap sideways decides how old the sound is that the root drinks. The upper bank sounds bright, the lower bank dark.
+- **Tap** in the garden to plant. Where you tap sideways decides how old the sound is that the root drinks. Up and down decides the pitch: a plant in the stream keeps the pitch of what it drinks, and there are four equal steps above (+7, +12, +19, +24 semitones) and four below (-5, -12, -17, -24).
 - **Drag** a plant and it drinks new sound. **Tap** it to adjust it.
 - **Hold** a finger in the water and move it to play the stream directly.
 - **Self-seeding** lets the garden plant and dig up by itself. Whatever you touch is left alone.
 - **New seed** gives a new key, tempo, ensemble and climate. The same number always gives the same starting point.
+
+## Video with a transparent background
+
+Choose *+ overlay* before you record. You get the garden on its own, without background, signs or caption, as a layer to put on top of other footage. The file is a QuickTime movie in ProRes 4444 with an alpha channel (premultiplied on black) and the take's 24-bit sound, 15 pictures a second. It is made when the take is finished, so keep the garden open meanwhile. Expect about 10 MB per second. The picture covers the first two minutes of a take. Record in *Night* for light characters on dark footage.
 
 ## The order of the effects
 
@@ -60,6 +64,7 @@ No build step and no dependencies.
 - `js/garden.js`: the garden in ASCII.
 - `js/sampler.js`: the microphone, pitch detection and your own sounds.
 - `js/recorder.js`: WAV, video, tracks and storage.
+- `js/overlay.js`: the garden as a video with a transparent background.
 - `js/app.js`: the interface.
 - `tools/render.js`: test-renders a postcard without a browser, for example `node tools/render.js 338 75 postcard.wav mist=0.6`.
 

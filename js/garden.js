@@ -51,9 +51,9 @@ class Garden {
 
   /* ----- the ground: course of the stream, beds, paths ----- */
   shape() {
-    const R = this.rows, C = this.cols, k = this.s / this.ch, t = this.stage.top * k, b = R - this.stage.bottom * k, H = this.H = Math.max(12, b - t); this.T = t; this.B = b;
+    const R = this.rows, C = this.cols, k = this.s / this.ch, t = this.stage.top * k, b = (this.h - this.stage.bottom) * k, H = this.H = Math.max(12, b - t); this.T = t; this.B = b;
     this.yc = new Float32Array(C); this.hw = new Float32Array(C); this.land = new Uint8Array(C * R); this.landS = new Uint8Array(C * R); this.beds = [];
-    for (let i = 0; i < C; i++) { const u = i / C; this.yc[i] = t + H * (0.53 + 0.085 * Math.sin(u * 4.6 + 0.5) + 0.03 * Math.sin(u * 10.3 + 2)); this.hw[i] = H * (0.135 + 0.022 * Math.sin(u * 6.1 + 1.2) + 0.02 * u); }
+    for (let i = 0; i < C; i++) { const u = i / C; this.yc[i] = t + H * (0.49 + 0.085 * Math.sin(u * 4.6 + 0.5) + 0.03 * Math.sin(u * 10.3 + 2)); this.hw[i] = H * (0.135 + 0.022 * Math.sin(u * 6.1 + 1.2) + 0.02 * u); }
     const set = (i, j, c, s) => { i |= 0; j |= 0; if (i >= 0 && j >= 0 && i < C && j < R && Math.abs(j - this.yc[i]) > this.hw[i] + 0.6) { this.land[j * C + i] = IDX[c]; this.landS[j * C + i] = s; } };
     for (let i = 0; i < C; i++) for (let j = 0; j < R; j++) {
       const d = Math.abs(j - this.yc[i]) - this.hw[i]; if (d < 0) continue; const h = hash(i, j * 7 + 3), e = noise(i * 0.05 + 9, j * 0.1 + 4);
@@ -82,6 +82,16 @@ class Garden {
     for (let j = 0, k = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++, k++) if (this.land[k]) g.drawImage(this.atlas, this.land[k] * 14, this.landS[k] * 26, 14, 26, i * 14, j * 26, 14, 26);
   }
 
+  /* ----- for the transparent video: only the characters ----- */
+  glyphs() {                                      // how much each character covers of its cell
+    const c = document.createElement('canvas'), n = CHARS.length, out = new Uint8Array(n * 364); c.width = n * 14; c.height = 26; const g = c.getContext('2d', { willReadFrequently: true }); g.font = `${this.fs}px "Departure Mono", monospace`; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
+    CHARS.forEach((q, i) => { g.save(); g.beginPath(); g.rect(i * 14, 0, 14, 26); g.clip(); g.fillText(q, i * 14, 20); g.restore(); });
+    const d = g.getImageData(0, 0, n * 14, 26).data; for (let i = 0; i < n; i++) for (let y = 0; y < 26; y++) for (let x = 0; x < 14; x++) out[i * 364 + y * 14 + x] = d[(y * n * 14 + i * 14 + x) * 4 + 3];
+    return out;
+  }
+  inks() { const { water, leaf, soil, red, yel, vio } = this.colors; return [[water, 0.34], [water, 0.6], [water, 0.84], [water, 1], [soil, 0.42], [leaf, 0.42], [leaf, 0.72], [leaf, 1], [red, 1], [yel, 1], [vio, 1]].map(([c, a]) => [...[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), a]); }
+  cells(r0, rows) { const o = new Uint16Array(rows * this.cols); for (let k = 0, q = r0 * this.cols; k < o.length; k++, q++) o[k] = this.ci[q] ? this.si[q] << 8 | this.ci[q] : this.land[q] ? this.landS[q] << 8 | this.land[q] : 0; return o; }
+
   /* ----- in ----- */
   push(env) { for (let i = 0; i < env.length; i += 2) { this.head++; const k = this.head % 512; this.env[k] = Math.min(1, Math.pow(env[i] * 1.5, 0.55)); this.bri[k] = env[i + 1]; } if (env.length) this.headAt = performance.now(); }
   note(name, kind, midi) {                        // a note becomes a leaf in the stream, and sometimes a wildflower on land
@@ -95,8 +105,14 @@ class Garden {
   clear() { this.wild = []; this.leaves = []; this.petals = []; }
 
   /* ----- coordinates ----- */
-  toStream(x, y) { const i = clamp(Math.floor(x * 2 / 14), 0, this.cols - 1), j = y * 2 / 26, d = (j - this.yc[i]) / this.hw[i]; return { u: clamp(i / this.cols, 0.01, 0.99), v: clamp((clamp(d, -0.92, 0.92) + 1) / 2, 0, 0.999), inside: Math.abs(d) < 1 }; }
-  anchor(u, v) { const i = clamp(Math.round(u * this.cols), 0, this.cols - 1); return { i, j: this.yc[i] + (v * 2 - 1) * this.hw[i] }; }
+  // v is height as nine equal steps of pitch: 0 to 4/9 is the land above, the middle ninth the stream, 5/9 to 1 the land below. w is the place across the stream.
+  toStream(x, y) {
+    const i = clamp(Math.floor(x * 2 / 14), 0, this.cols - 1), j = y * 2 / 26, d = (j - this.yc[i]) / this.hw[i], top = this.yc[i] - this.hw[i], bot = this.yc[i] + this.hw[i], Z = 4 / 9;
+    const v = d < -1 ? Z * (j - this.T) / (top - this.T) : d > 1 ? 1 - Z * (this.B - j) / (this.B - bot) : 0.5 + d / 18;
+    return { u: clamp(i / this.cols, 0.01, 0.99), v: clamp(v, 0, 0.999), w: clamp((clamp(d, -0.92, 0.92) + 1) / 2, 0, 0.999), inside: Math.abs(d) < 1 };
+  }
+  // The root is always in the water, near the bank the plant stands on. s: how far out on land, -1 (top) to 1 (bottom).
+  anchor(u, v) { const i = clamp(Math.round(u * this.cols), 0, this.cols - 1), k = (v - 0.5) * 18, s = Math.abs(k) <= 1 ? 0 : (k - Math.sign(k)) / 8; return { i, j: this.yc[i] + (s ? Math.sign(s) * (0.55 + 0.3 * Math.abs(s)) : clamp(k, -0.92, 0.92)) * this.hw[i], s }; }
   near(x, y, plants) {
     let best = null, bd = 40;
     for (const e of plants) { const p = this.pos.get(e.id); if (!p || p.ax == null) continue;
@@ -184,9 +200,10 @@ class Garden {
     for (const e of st.plants) {
       let p = this.pos.get(e.id); if (!p) this.pos.set(e.id, p = { u: e.u, v: e.v, g: 0 }); p.u += (e.u - p.u) * 0.3; p.v += (e.v - p.v) * 0.3; p.g += (Math.max(0.12, e.grow) - p.g) * 0.05;
       const fl = this.flash.get(e.id) || 0; this.flash.set(e.id, fl * 0.86);
-      const { i: ax, j: ay } = this.anchor(p.u, p.v), up = p.v < 0.5, sel = e.id === st.sel, lily = e.type === 3;
+      const { i: ax, j: ay, s: out } = this.anchor(p.u, p.v), up = p.v < 0.5, sel = e.id === st.sel, lily = e.type === 3;
       const bx = lily ? ax : clamp(ax + (up ? 1 : 4), 6, C - 8), bank = this.yc[clamp(bx, 0, C - 1)] + (up ? -1 : 1) * this.hw[clamp(bx, 0, C - 1)];
-      const by = lily ? ay : up ? bank - 1 : Math.min(bank + Math.max(4, this.H * 0.17), this.B - 3), h = up ? clamp(by - this.T - 4, 5, 13) : clamp(by - this.T - 6, 6, 11);
+      // on land it stands where it was put, always tall enough to reach the spot that was tapped
+      const by = lily ? ay : out < 0 ? bank - 1 + out * Math.max(0, bank - 1 - this.T - 9) : out > 0 ? Math.min(bank + Math.max(2, out * (this.B - bank)), this.B - 2) : up ? bank - 1 : Math.min(bank + 4, this.B - 3), h = up ? clamp(by - this.T - 2, 5, 13) : clamp(by - this.T - 6, 6, 11);
       Object.assign(p, { ax, ay, bx, by, h: lily ? 2 : h });
       const sw = Math.sin(this.t * (0.5 + st.wind) + e.id * 1.7 + ax * 0.03) * (0.25 + st.wind * 1.1) + (st.sway * 0.4) * Math.sin(this.t * 2.3 + e.id);
       // rings where the root drinks
@@ -203,7 +220,7 @@ class Garden {
     // petals: the plants' own sounds drift on
     this.petals = this.petals.filter(s => this.flow - s.t < (s.air ? 3.4 : 2.6));
     for (const s of this.petals) { const a = this.flow - s.t, x = Math.round(s.i + a * cps * (s.air ? 0.45 : 1)); if (x < C && x >= 0) this.put(x, s.air ? s.j + s.v * a * 0.6 + Math.sin(a * 4 + s.v) : s.j - this.yc[clamp(s.i, 0, C - 1)] + this.yc[x] + s.v * Math.min(1, a), s.c, s.s); }
-    for (const t of st.touches) { const p = this.anchor(t.u, t.v); for (let a = 0; a < 20; a++) this.put(p.i + Math.cos(a / 20 * 6.283) * 6.5, p.j + Math.sin(a / 20 * 6.283) * 3.5, '•', RED); this.put(p.i, p.j, '×', RED); }
+    for (const t of st.touches) { const ti = clamp(Math.round(t.u * C), 0, C - 1), p = { i: ti, j: this.yc[ti] + (t.w * 2 - 1) * this.hw[ti] }; for (let a = 0; a < 20; a++) this.put(p.i + Math.cos(a / 20 * 6.283) * 6.5, p.j + Math.sin(a / 20 * 6.283) * 3.5, '•', RED); this.put(p.i, p.j, '×', RED); }
 
     // onto the canvas
     const g = this.g, at = this.atlas, N = C * R; g.drawImage(this.layer, 0, 0);

@@ -82,6 +82,7 @@ const store = {
   open() { return this.p || (this.p = new Promise((res, rej) => { const q = indexedDB.open('botanical-garden', 1); q.onupgradeneeded = () => q.result.createObjectStore('tracks', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); })); },
   async run(mode, f) { try { const db = await this.open(); return await new Promise((res, rej) => { const t = db.transaction('tracks', mode), r = f(t.objectStore('tracks')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); } catch (e) { return null; } },
   put(t) { const { id, name, sr, l, r, at, a, b, gain, mute, rev, fin, fout, video } = t; return this.run('readwrite', s => s.put({ id, name, sr, l, r, at, a, b, gain, mute, rev, fin, fout, video })); },
+  get(id) { return this.run('readonly', s => s.get(id)); },
   del(id) { return this.run('readwrite', s => s.delete(id)); },
   all() { return this.run('readonly', s => s.getAll()); },
 };

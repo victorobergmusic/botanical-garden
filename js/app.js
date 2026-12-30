@@ -10,7 +10,8 @@ const HABIT = ['Micro-loop. Winds around the same cutting.', 'Stutter. One joint
 const PAGES = [['garden', 'Garden'], ['source', 'Source'], ['plants', 'Plants'], ['climate', 'Climate'], ['herbarium', 'Herbarium']];
 const MODES = [['ensemble', 'Instruments'], ['sampler', 'Sampler'], ['file', 'File']];
 const LENS = [[60, '1:00'], [75, '1:15'], [90, '1:30'], [0, 'Free'], [-1, 'File']];
-const FILM = [['off', 'Audio'], ['garden', '+ garden'], ['camera', '+ camera']];
+// The transparent video is a .mov written by this page, which claude.ai does not let through, so it is only offered outside of it.
+const FILM = [['off', 'Audio'], ['garden', '+ garden'], ...(window.claude ? [] : [['overlay', '+ overlay']]), ['camera', '+ camera']], OVERLAY_MAX = 120;
 const pct = v => Math.round(v * 100) + '', clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (tag, props, ...kids) => { const n = document.createElement(tag); for (const k in props || {}) { if (k === 'class') n.className = props[k]; else if (k.startsWith('on')) n.addEventListener(k.slice(2), props[k]); else if (k in n && k !== 'role') n[k] = props[k]; else n.setAttribute(k, props[k]); } n.append(...kids.filter(k => k != null)); return n; };
@@ -145,11 +146,11 @@ cv.addEventListener('pointerdown', async e => {
   const d = { x: e.clientX, y: e.clientY, t: performance.now(), plant: hit && hit.id, moved: false, r, touch: false }; drags.set(e.pointerId, d);
   if (!hit && r.inside) d.timer = setTimeout(() => hand(e.pointerId, d), 230);
 });
-function hand(pid, d) { d.touch = true; live.touches.set(pid, d.r); send({ k: 'touch', tid: pid, on: true, u: d.r.u, v: d.r.v }); }
+function hand(pid, d) { d.touch = true; live.touches.set(pid, d.r); send({ k: 'touch', tid: pid, on: true, u: d.r.u, v: d.r.w }); }
 cv.addEventListener('pointermove', e => {
   const d = drags.get(e.pointerId); if (!d) return; d.r = garden.toStream(e.clientX, e.clientY); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true;
   if (d.plant && d.moved) { const q = live.plants.find(x => x.id === d.plant); if (q) { q.u = d.r.u; q.v = d.r.v; send({ k: 'set', id: q.id, values: { u: q.u, v: q.v } }); } }
-  else if (d.touch) { live.touches.set(e.pointerId, d.r); send({ k: 'touch', tid: e.pointerId, on: true, u: d.r.u, v: d.r.v }); }
+  else if (d.touch) { live.touches.set(e.pointerId, d.r); send({ k: 'touch', tid: e.pointerId, on: true, u: d.r.u, v: d.r.w }); }
   else if (d.moved && d.r.inside && !d.plant) { clearTimeout(d.timer); hand(e.pointerId, d); }
 });
 const up = async e => {
@@ -317,14 +318,14 @@ function drawFile() {
 
 /* ----- climate ----- */
 const meter = el('u'), mistBox = el('div', { class: 'order' });
-function paintMist() { const on = !!S.p.mistLast; mistBox.replaceChildren(el('button', { class: 'b', 'aria-pressed': on, onclick: () => { setP('mistLast', on ? 0 : 1); paintMist(); } }, 'Mist last'), el('small', {}, on ? 'Dropouts and skips ring out in the mist.' : 'Dropouts and skips cut the mist too.')); }
+function paintMist() { const on = !!S.p.mistLast; mistBox.replaceChildren(el('button', { class: 'b', 'aria-pressed': on, onclick: () => { setP('mistLast', on ? 0 : 1); paintMist(); } }, 'Mist last')); }
 paintMist();
 $('p-climate').append(el('h2', {}, 'Climate'), el('div', { class: 'meter', 'aria-hidden': 'true' }, meter), el('div', { class: 'grid2' }, ...['stream', 'cutting', 'growth', 'wind', 'cycle', 'echo', 'mist', 'sway', 'autumn', 'volume'].map(n => (n === 'mist' ? el('div', {}, pSlider(n), mistBox) : pSlider(n)))));
 
 /* ----- recording ----- */
 async function setFilm(v) {
   if (recState) return; await audio();
-  if (v !== 'off' && (!video || !Rec.Video.mime())) return toast('This browser cannot record video.');
+  if (v !== 'off' && v !== 'overlay' && (!video || !Rec.Video.mime())) return toast('This browser cannot record video.');
   const cam = $('cam');
   if (v === 'camera') { try { cam.srcObject = await video.camera(true); cam.hidden = false; await cam.play().catch(() => {}); } catch (e) { cam.hidden = true; S.film = 'off'; paintTop(); return toast('The camera is not available here. Allow it in the browser, or film the garden instead.'); } }
   else { if (video) video.camera(false); cam.hidden = true; cam.srcObject = null; }
@@ -338,7 +339,8 @@ async function startRec() {
   if (tape.tracks.length >= tape.MAX) return toast('All six tracks are full. Remove one in the Herbarium.', [['Open', () => go('herbarium')]]);
   recState = { chunks: [], n: 0, len: secs, video: false, over: S.layers && tape.tracks.some(t => !t.mute) };
   const at = ctx.currentTime + 0.12;
-  if (S.film !== 'off' && video) { try { video.start(S.film); recState.video = true; } catch (e) { toast('The video could not start. Audio is recording as usual.'); } }
+  if (S.film === 'overlay') { try { recState.ov = new Overlay.Film(garden, OVERLAY_MAX); recState.at = at; if (!secs || secs > OVERLAY_MAX) toast('The overlay video covers the first two minutes. The sound records to the end.', null, 8000); } catch (e) { toast('The overlay could not start. Audio is recording as usual.'); } }
+  else if (S.film !== 'off' && video) { try { video.start(S.film); recState.video = true; } catch (e) { toast('The video could not start. Audio is recording as usual.'); } }
   tape.stop(); if (recState.over) tape.play(ctx, out, 0, at);
   send({ k: 'rec', time: at, seconds: secs, file: S.len < 0 }); $('start').hidden = true; paintTop();
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -349,14 +351,27 @@ async function finishRec() {
   if (!S.layers) tape.tracks.forEach(t => { t.mute = true; });
   const t = tape.add(`seed ${String(S.seed).padStart(4, '0')}`, r.chunks, ctx.sampleRate); live.track = t; paintTop();
   if (r.video) { await new Promise(q => setTimeout(q, 250)); t.video = await video.stop(); Rec.store.put(t); }
+  if (r.ov) developing = developing.then(() => develop(t, r.ov));
   if (S.page === 'herbarium') paintTape();
-  toast(`Recorded, ${mmss(t.b)}.`, [['Listen', () => { go('herbarium'); playTape(t); }], ['Save WAV', () => exportWav(t)], t.video && ['Save video', () => exportVideo(t)]].filter(Boolean), 20000);
+  if (!r.ov) toast(`Recorded, ${mmss(t.b)}.`, [['Listen', () => { go('herbarium'); playTape(t); }], ['Save WAV', () => exportWav(t)], t.video && ['Save video', () => exportVideo(t)]].filter(Boolean), 20000);
+}
+// The pictures of a transparent video are made after the take. One at a time.
+let developing = Promise.resolve();
+async function develop(t, film) {
+  let awake = null; try { awake = await navigator.wakeLock.request('screen'); } catch (e) {}      // a sleeping iPad stops the work
+  const say = p => { if (!recState) toast(`Recorded, ${mmss(t.b)}. Making the overlay video, ${Math.round(p * 100)}%. Keep the garden open.`, null, 30000); }; say(0);
+  try {
+    t.video = await film.develop(t.l, t.r, t.sr, say); await Rec.store.put(t);
+    const kept = await Rec.store.get(t.id); if (kept && kept.video && kept.video.size === t.video.size) { t.video = kept.video; Overlay.clear(); } if (S.page === 'herbarium') paintTape();
+    toast(`The overlay video is ready, ${Math.max(1, Math.round(t.video.size / 1e6))} MB.`, [['Save overlay', () => exportVideo(t)], ['Save WAV', () => exportWav(t)]], 30000);
+  } catch (e) { toast('The overlay video could not be made. The sound is in the Herbarium.'); }
+  if (awake) awake.release().catch(() => {});
 }
 const fname = (t, ext) => `botanical-garden-${(t ? t.name : 'mix').replace(/\s+/g, '-')}-${new Date().toLocaleDateString('sv-SE')}${t ? '-' + t.id : ''}.${ext}`;
 const why = e => (e && (e.name === 'AbortError' || e.code === 'declined') ? 'Nothing was saved.' : e && e.name === 'NotAllowedError' ? 'Your file is ready.' : (e && !e.code && !(e instanceof DOMException) && e.message) || 'The file could not be saved.');
 async function deliver(blob, name) { try { toast(await Rec.save(blob, name)); } catch (e) { toast(why(e), [[e && e.name === 'NotAllowedError' ? 'Save' : 'Try again', () => deliver(blob, name)]]); } }
 async function exportWav(t) { const plain = t && !t.a && !t.fin && !t.fout && !t.rev && t.gain === 1 && t.b >= t.l.length / t.sr - 0.001; const b = plain ? Rec.wav(t.l, t.r, t.sr) : await tape.bounce(t); if (!b) return toast('No track is switched on.'); return deliver(b, fname(t, 'wav')); }
-const exportVideo = t => deliver(t.video, fname(t, t.video.type.includes('mp4') ? 'mp4' : 'webm'));
+const exportVideo = t => deliver(t.video, fname(t, t.video.type.includes('quicktime') ? 'mov' : t.video.type.includes('mp4') ? 'mp4' : 'webm'));
 
 /* ----- tracks ----- */
 let headAt = 0, only = null;
@@ -406,7 +421,7 @@ function drawLanes() {
 let toastT; const hideToast = () => { $('toast').hidden = true; };
 function toast(text, acts, ms) { const t = $('toast'); t.replaceChildren(el('span', {}, text), ...(acts || []).map(([n, f]) => el('button', { class: 'b', onclick: () => { hideToast(); f(); } }, n)), acts ? el('button', { class: 'b', 'aria-label': 'Close', onclick: hideToast }, '×') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms || (acts ? 12000 : 4500)); }
 $('help').onclick = () => { $('info').replaceChildren(el('h2', {}, 'How to tend the garden'), el('p', {}, 'A small ensemble plays at the source. The sound flows downstream to the right and is gone after eight seconds. Every leaf is a note. The plants drink whatever drifts past their roots, and they are what you hear.'),
-  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. The upper bank sounds bright, the lower bank dark.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned, and you can add it to the instruments of this patch.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble, with a dry / wet control.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
+  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. In the stream the pitch is unchanged, above it the plant sounds higher and below it lower, in four even steps each way.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned, and you can add it to the instruments of this patch.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble, with a dry / wet control.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
 addEventListener('keydown', e => { if (e.target.closest('dialog') || e.metaKey || e.ctrlKey) return; if (e.key === ' ') { e.preventDefault(); $('play').click(); } else if (e.key === 'r') $('rec').click(); else if (e.key >= '1' && e.key <= '5') go(PAGES[e.key - 1][0]); });
 
 /* ----- drawing ----- */
@@ -417,6 +432,7 @@ let lastDraw = 0;
 function frame(now) {
   requestAnimationFrame(frame); if (now - lastDraw < 30) return; lastDraw = now;
   garden.draw(now, { playing: live.playing, clk: live.clk, cycle: S.p.cycle, wind: S.p.wind, sway: S.p.sway, plants: live.plants, sel: live.sel, labels: S.page === 'garden', names: TYPES, touches: [...live.touches.values()] });
+  if (recState && recState.ov) recState.ov.grab(ctx.currentTime - recState.at);
   if (recState) { const s = recState.n / ctx.sampleRate; $('rec').textContent = recState.len ? `■ ${mmss(s)} / ${mmss(recState.len)}` : `■ ${mmss(s)}`; if (recState.video) video.frame(`botanical garden  seed ${String(S.seed).padStart(4, '0')}  ${mmss(s)}`); }
   if (S.page === 'source' && mic && $('mic')) { $('mic').style.width = clamp(Math.sqrt(mic.level) * 110, 0, 100) + '%'; $('mict').textContent = mic.stop ? `${mic.sec.toFixed(1)} of ${Ear.MAX_SECONDS} s` : ''; }
   if (S.page === 'source' && S.mode === 'file') drawFile();

@@ -90,7 +90,7 @@ header.file #meta{display:none}
 .empty{grid-column:1/-1;color:var(--mute)}
 .scroll{overflow-x:auto}
 
-.order{display:flex;gap:12px;align-items:center;padding:0 0 9px}.order small{font-size:13px;color:var(--mute);line-height:1.35}
+.order{padding:0 0 9px}
 .meter{height:14px;border:1px solid var(--ink);margin:0 0 14px}.meter u{display:block;height:100%;width:0;background:var(--ink)}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 #lanes{position:relative;border-top:1px solid var(--ink)}

@@ -33,7 +33,8 @@ const SCALES = [
 // Moves between chords, as scale degrees.
 const PROGRESSIONS = [[0, 3, 1, 4], [0, 2, 4, 3], [0, 4, 0, 2], [0, 1, 3, 1], [0, 3, 0, 4]];
 // Height of the root in the stream -> transposition. Only intervals that blend with the source.
-const PITCHES = [24, 19, 12, 7, 0, -5, -12, -24];
+const PITCHES = [24, 19, 12, 7, 0, -5, -12, -17, -24];   // a plant's pitch by height: four zones above the stream, the stream itself, four below
+const HAND = [24, 19, 12, 7, 0, -5, -12, -24];           // a finger in the water: across the stream
 // Stream speeds. Pitch follows, so the steps are pure intervals.
 const CLOCKS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 2 / 3, 3 / 4, 1];
 const TYPES = ['vine', 'bamboo', 'dandelion', 'water lily', 'fern', 'moss', 'orchid'];
@@ -419,10 +420,11 @@ class GardenEngine {
       this.dipUntil = this.pos + this.stepLen() * (r() < 0.5 ? 4 : 8);
     }
   }
-  pickV() { const x = [0.08, 0.3, 0.3, 0.45, 0.56, 0.56, 0.56, 0.82, 0.82][Math.floor(this.rnd() * 9)]; return x; }
+  pickV() { const x = [24, 12, 12, 7, 0, 0, 0, -12, -12][Math.floor(this.rnd() * 9)]; return (PITCHES.indexOf(x) + 0.5) / PITCHES.length; }
   pickType() { // preferably a species that is not growing already
     let k = 0; for (let i = 0; i < 4; i++) { k = [0, 0, 1, 2, 2, 3, 4, 5, 6, 6][Math.floor(this.rnd() * 10)]; if (!this.plants.some(e => e.type === k)) break; } return k;
   }
+  pickLand() { let k; do k = this.pickType(); while (k === 3); return k; }   // no water lilies on dry land
   stepLen() { return 60 / this.p.tempo / 4 * this.sr; }
 
   /* ----- plants ----- */
@@ -431,7 +433,7 @@ class GardenEngine {
     if (this.plants.length >= MAX_PLANTS) return null;
     const r = this.rnd;
     const e = {
-      id: this.nextId++, u, v, type: type == null ? this.pickType() : type, held: !!held,
+      id: this.nextId++, u, v, type: type == null ? (held && Math.abs(v - 0.5) > 0.5 / PITCHES.length ? this.pickLand() : this.pickType()) : type, held: !!held,
       size: 0.5, level: 0.7, prob: 0.85, renew: 0.12, pan: 0.15 + r() * 0.7, mute: false,
       buf: new Float32Array(Math.ceil(this.sr * SNIP_SECONDS)), alt: new Float32Array(Math.ceil(this.sr * SNIP_SECONDS)), len: 0, norm: 1, wait: false, due: 0,
       off: 0, grow: held ? 0.35 : 0.08, bloom: 0, lfo: r() * TAU, lw: 0.03 + r() * 0.1, sp: null, len16: 16, pat: new Array(16).fill(0), at: 0, cloud: 0, cloudNext: 0, hue: r(),
@@ -685,7 +687,7 @@ class GardenEngine {
     }
     for (const t of this.touches.values()) {
       if (t.next <= this.pos) {
-        const semi = PITCHES[clamp(Math.floor(t.v * PITCHES.length), 0, 7)], T = clamp(0.03 * Math.pow(14, p.cutting), 0.03, 0.4);
+        const semi = HAND[clamp(Math.floor(t.v * HAND.length), 0, 7)], T = clamp(0.03 * Math.pow(14, p.cutting), 0.03, 0.4);
         const back = Math.max(T * 4.2, t.u * RIVER_SECONDS) * sr;
         this.queue.push({ t: this.pos, b: this.stream, n: this.rlen, ring: true, pos: this.rw - back, rate: Math.pow(2, semi / 12), dur: T, amp: 1.1, pan: 0.2 + r() * 0.6, env: 1, id: 0 });
         t.next = this.pos + T * 0.42 * sr;
