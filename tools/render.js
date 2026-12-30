@@ -1,10 +1,11 @@
 // Test-renders a postcard without a browser:  node tools/render.js 338 75 out.wav [param=value ...]
+// mixed=0,5,9 chooses which instruments play in Mixed (voice=4), voice=9 plays one alone
 const fs = require('fs'), path = require('path');
 const Engine = require(path.join(__dirname, '../js/engine.js'));
 const [seed, secs, file, ...kv] = process.argv.slice(2);
 const sr = 48000, e = new Engine(sr, +seed || 427), L = [], R = [];
 e.message({ k: 'params', values: Engine.seedling(+seed || 427) });
-for (const a of kv) { const [k, v] = a.split('='); e.message({ k: 'param', name: k, value: +v }); }
+for (const a of kv) { const [k, v] = a.split('='); if (k === 'mixed') { e.players(v.split(',').map(Number)); continue; } e.message({ k: 'param', name: k, value: +v }); }
 e.reseed(+seed || 427);
 let done = false, most = 0, hits = 0;
 e.recOut = (l, r, end) => { if (end) done = true; else { L.push(l); R.push(r); } };

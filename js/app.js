@@ -4,7 +4,8 @@
 const E = window.GardenEngine, $ = id => document.getElementById(id);
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const SCALES = ['minor pentatonic', 'major pentatonic', 'dorian', 'lydian', 'open'];
-const VOICES = [['Piano', 'muted with felt'], ['String', 'plucked, like a harp'], ['Kalimba', 'metal tines on wood'], ['Flute', 'breath, long notes'], ['Mixed', 'the whole ensemble']];
+const VOICES = { 0: ['Piano', 'muted with felt'], 1: ['String', 'plucked harp'], 2: ['Kalimba', 'metal on wood'], 3: ['Flute', 'breath, long notes'], 5: ['Sine', 'one pure tone'], 6: ['Analog', '24 dB low-pass'], 7: ['Pad', 'analog, slow'], 8: ['Bowl', 'crystal, long ring'], 9: ['Claves', 'two wood sticks'], 10: ['Tingsha', 'small cymbals'], 11: ['Log drum', 'hollow and low'], 12: ['Rattle', 'seeds in a pod'], 4: ['Mixed', ''] };
+const KINDS = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12];
 const TYPES = ['Vine', 'Bamboo', 'Dandelion', 'Water lily', 'Fern', 'Moss', 'Orchid'];
 const HABIT = ['Micro-loop. Winds around the same cutting.', 'Stutter. One joint for every repeat.', 'Grains. Scatters the cutting on the wind.', 'Freeze. Floats and holds the note.', 'Tape. Unrolls the cutting backwards, or stops it.', 'Clicks. Crackle a few milliseconds long.', 'Spectral. The partials of the cutting open one by one.'];
 const PAGES = [['garden', 'Garden'], ['source', 'Source'], ['plants', 'Plants'], ['climate', 'Climate'], ['herbarium', 'Herbarium']];
@@ -19,7 +20,8 @@ const el = (tag, props, ...kids) => { const n = document.createElement(tag); for
 /* ----- state ----- */
 const KEY = 'botanical-garden-1';
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, added: [], p: null }, saved, { film: 'off', page: 'garden' });
+const S = Object.assign({ seed: 338, auto: true, page: 'garden', night: false, trans: 0.16, len: 75, film: 'off', layers: false, mode: 'ensemble', sound: null, added: [], mix: null, p: null }, saved, { film: 'off', page: 'garden' });
+if (!Array.isArray(S.mix)) S.mix = [0, 1, 2, 3, ...S.added.map(i => 100 + i)];      // what plays in Mixed: built-in kinds, and 100 + the number of your own sounds
 if (S.mode === 'file') S.mode = 'ensemble';        // a file is not kept between visits
 if (S.len < 0) S.len = 75;
 // Settings saved by the first, Swedish version keep working.
@@ -119,7 +121,7 @@ FILM.forEach(([v, t]) => $('film').append(el('button', { onclick: () => setFilm(
 $('auto').onclick = () => { S.auto = !S.auto; send({ k: 'auto', on: S.auto }); paintTop(); persist(); };
 $('play').onclick = $('start').onclick = async () => { await audio(); tape.stop(); if (recState) return stopRec(); send({ k: 'play', on: !live.playing }); $('start').hidden = true; };
 $('night').onclick = () => { S.night = !S.night; look(); persist(); };
-$('seed').onclick = async () => { S.seed = 1 + Math.floor(Math.random() * 9998); Object.assign(S.p, E.seedling(S.seed), { volume: S.p.volume }); S.added = []; sendMode(); send({ k: 'params', values: S.p }); garden.clear(); send({ k: 'clear' }); send({ k: 'seed', seed: S.seed }); live.sel = null; persist(); paintAll(); await audio(); if (!live.playing && !recState) { $('start').hidden = true; tape.stop(); send({ k: 'play', on: true }); } };
+$('seed').onclick = async () => { S.seed = 1 + Math.floor(Math.random() * 9998); Object.assign(S.p, E.seedling(S.seed), { volume: S.p.volume }); S.added = []; S.mix = S.mix.filter(k => k < 100); if (S.p.voice !== 4 && !S.mix.includes(S.p.voice)) S.p.voice = 4; sendMode(); send({ k: 'params', values: S.p }); garden.clear(); send({ k: 'clear' }); send({ k: 'seed', seed: S.seed }); live.sel = null; persist(); paintAll(); await audio(); if (!live.playing && !recState) { $('start').hidden = true; tape.stop(); send({ k: 'play', on: true }); } };
 $('rec').onclick = () => (recState ? stopRec() : startRec());
 
 function paintTop() {
@@ -214,8 +216,10 @@ function paintSource() {
   modeBox.replaceChildren(...MODES.map(([m, t]) => el('button', { class: S.mode === m ? 'on' : '', 'aria-pressed': S.mode === m, onclick: () => setMode(m) }, t)));
   if (S.mode === 'sampler') paintSampler(); else if (S.mode === 'file') paintFile();
   else {
-    const row = (v, a, b) => el('button', { class: S.p.voice === v ? 'on' : '', 'aria-pressed': S.p.voice === v, onclick: () => { setP('voice', v); paintSource(); paintMeta(); } }, el('b', {}, a), b), own = sounds.filter(s => S.added.includes(s.id));
-    voiceBox.replaceChildren(...VOICES.map(([a, b], i) => row(i, a, i === 4 && own.length ? 'everyone, and yours' : b)), ...own.map(s => row(100 + s.id, s.name, s.pitched ? 'your sound, tuned' : 'your sound')));
+    // The name plays an instrument alone. The box decides whether it takes part in Mixed.
+    const own = sounds.filter(s => S.added.includes(s.id)), all = [...KINDS, ...own.map(s => 100 + s.id)], n = all.filter(k => S.mix.includes(k)).length, alone = v => () => { setP('voice', v); paintSource(); paintMeta(); };
+    const row = (v, a, b) => { const on = S.mix.includes(v), sel = S.p.voice === v; return el('div', { class: 'vrow' + (sel ? ' on' : '') }, el('button', { class: 'tick', role: 'checkbox', 'aria-checked': on, 'aria-label': `${a} in Mixed`, onclick: () => { S.mix = on ? S.mix.filter(k => k !== v) : [...S.mix, v]; if (S.p.voice !== 4) setP('voice', 4); sendMode(); persist(); paintSource(); paintMeta(); } }, on ? '[x]' : '[ ]'), el('button', { 'aria-pressed': sel, onclick: alone(v) }, el('b', {}, a), b)); };
+    voiceBox.replaceChildren(el('div', { class: 'vrow all' + (S.p.voice === 4 ? ' on' : '') }, el('button', { 'aria-pressed': S.p.voice === 4, onclick: alone(4) }, el('b', {}, 'Mixed'), n ? `${n} of ${all.length} play together` : 'none ticked, only nature')), el('div', { class: 'vlist' }, ...KINDS.map(k => row(k, ...VOICES[k])), ...own.map(s => row(100 + s.id, s.name, s.pitched ? 'yours, tuned' : 'yours'))));
   }
   rootBox.replaceChildren(...NOTES.map((n, i) => el('button', { class: S.p.root === i ? 'on' : '', onclick: () => { setP('root', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
   scaleBox.replaceChildren(...SCALES.map((n, i) => el('button', { class: S.p.scale === i ? 'on' : '', onclick: () => { setP('scale', i); paintSource(); paintMeta(); paintKeys(); } }, n)));
@@ -231,8 +235,8 @@ let sounds = [], mic = null, file = null;
 const sound = () => sounds.find(s => s.id === S.sound) || null;
 const noteName = m => NOTES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
 function setMode(m) { if (mic || recState && S.len < 0) return; S.mode = m; if (m !== 'file' && S.len < 0) S.len = 75; sendMode(); persist(); paintSource(); paintMeta(); paintTop(); }
-const voiceName = () => { const v = S.p.voice, s = v >= 100 && sounds.find(q => q.id === v - 100); return s ? s.name : VOICES[v < 5 ? v : 4][0]; };
-function sendMode() { send({ k: 'use', current: S.sound || 0, added: S.added }); send({ k: 'mode', mode: S.mode === 'file' && file ? 2 : S.mode === 'sampler' && sound() ? 1 : 0 }); }
+const voiceName = () => { const v = S.p.voice, s = v >= 100 && sounds.find(q => q.id === v - 100); return s ? s.name : (VOICES[v] || VOICES[4])[0]; };
+function sendMode() { send({ k: 'use', current: S.sound || 0, added: S.added.filter(i => S.mix.includes(100 + i)), mixed: S.mix.filter(k => k < 100) }); send({ k: 'mode', mode: S.mode === 'file' && file ? 2 : S.mode === 'sampler' && sound() ? 1 : 0 }); }
 function sendSound(s) { const d = Ear.cut(s); send({ k: 'sound', sound: s.id, data: d, sr: s.sr, base: Ear.base(s), hold: s.hold }, [d.buffer]); }
 let soundT; const changed = s => { sendSound(s); clearTimeout(soundT); soundT = setTimeout(() => Ear.bank.put(s), 400); };
 async function sample() {
@@ -254,7 +258,7 @@ async function sample() {
 const hear = () => { audio(); send({ k: 'note', midi: 60, vel: 1, kind: 100 + S.sound }); };
 // Adding a sound puts it among the instruments of this patch. A new seed starts from the built-in ones again.
 function toggleAdded(s) {
-  const has = S.added.includes(s.id); S.added = has ? S.added.filter(i => i !== s.id) : [...S.added, s.id];
+  const has = S.added.includes(s.id); S.added = has ? S.added.filter(i => i !== s.id) : [...S.added, s.id]; S.mix = S.mix.filter(k => k !== 100 + s.id); if (!has) S.mix.push(100 + s.id);
   if (has) { if (S.p.voice === 100 + s.id) setP('voice', 4); } else { setP('voice', 100 + s.id); S.mode = 'ensemble'; }
   sendMode(); persist(); paintSource(); paintMeta(); paintTop(); toast(has ? `${s.name} is no longer an instrument here.` : `${s.name} is now an instrument in this patch. Choose Mixed to hear it with the others.`);
 }
@@ -421,7 +425,7 @@ function drawLanes() {
 let toastT; const hideToast = () => { $('toast').hidden = true; };
 function toast(text, acts, ms) { const t = $('toast'); t.replaceChildren(el('span', {}, text), ...(acts || []).map(([n, f]) => el('button', { class: 'b', onclick: () => { hideToast(); f(); } }, n)), acts ? el('button', { class: 'b', 'aria-label': 'Close', onclick: hideToast }, '×') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms || (acts ? 12000 : 4500)); }
 $('help').onclick = () => { $('info').replaceChildren(el('h2', {}, 'How to tend the garden'), el('p', {}, 'A small ensemble plays at the source. The sound flows downstream to the right and is gone after eight seconds. Every leaf is a note. The plants drink whatever drifts past their roots, and they are what you hear.'),
-  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. In the stream the pitch is unchanged, above it the plant sounds higher and below it lower, in four even steps each way.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned, and you can add it to the instruments of this patch.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble, with a dry / wet control.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
+  el('dl', {}, ...[['Tap', 'in the garden to plant. The root drinks the sound at that spot: further right is older sound. In the stream the pitch is unchanged, above it the plant sounds higher and below it lower, in four even steps each way.'], ['Drag', 'a plant to a new place and it drinks new sound.'], ['Hold', 'a finger in the water and move it: you play the stream directly.'], ['Self-seeding', 'the garden plants and digs up by itself. Whatever you touch is left alone.'], ['Instruments', 'on the Source page: tap a name to hear it alone, or Mixed to hear all that are ticked.'], ['Sampler', 'on the Source page: record your own sound with the microphone. It is tuned, and you can add it to the instruments of this patch.'], ['File', 'on the Source page: play an MP3 or WAV through the garden instead of the ensemble, with a dry / wet control.'], ['Growth', 'plants sprout, bloom and then choose something new: they reseed, get pruned or change pitch.'], ['Stream', 'the speed of time. Try slowing it down in the middle of a piece.'], ['Cycle', 'what you hear flows back and is drunk again.'], ['1:00 – 1:30', 'the recording stops by itself, with a fade.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])), el('button', { class: 'b', onclick: () => $('info').close() }, 'Close')); $('info').showModal(); };
 addEventListener('keydown', e => { if (e.target.closest('dialog') || e.metaKey || e.ctrlKey) return; if (e.key === ' ') { e.preventDefault(); $('play').click(); } else if (e.key === 'r') $('rec').click(); else if (e.key >= '1' && e.key <= '5') go(PAGES[e.key - 1][0]); });
 
 /* ----- drawing ----- */

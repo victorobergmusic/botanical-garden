@@ -4,7 +4,7 @@ A generative musical instrument for iPad that makes small postcards, 60 to 90 se
 
 ## The idea
 
-The stream is time. A small ensemble (piano, string, kalimba, flute) and synthetic nature play at the source on the left. The sound flows downstream to the right and is gone after eight seconds. The swell in the water is the actual sound level, and every leaf is a note.
+The stream is time. A small ensemble of synthesised instruments and synthetic nature play at the source on the left. The sound flows downstream to the right and is gone after eight seconds. The swell in the water is the actual sound level, and every leaf is a note.
 
 The plants have their roots in the water. They drink a short cutting from the stream where they stand and play it in their own way.
 
@@ -38,7 +38,7 @@ Stream speed, echo, mist, sway, autumn, volume. With *Mist last* on the Climate 
 
 The Source page has three modes.
 
-- **Instruments**: the built-in ensemble.
+- **Instruments**: twelve built-in ones. Piano, string, kalimba, flute, a pure sine, two analog voices (saws through a 24 dB ladder filter, at 40% when *Light* is in the middle), crystal bowl, claves, tingsha, log drum and seed rattle. Tap a name to hear it alone. The box in front decides whether it plays in *Mixed*. The boxes stay as you left them when you take a new seed.
 - **Sampler**: record up to six seconds with the microphone. The silence is trimmed, the pitch is found and the sound is tuned, so C on the keys is a true C. Knocks and noise without a clear pitch play as they are. Six sounds are kept in the browser. *Add to instruments* puts a sound among the instruments of the current patch, where it can play alone or join Mixed. A new seed starts from the built-in ones again.
 - **File**: play an MP3 or WAV of up to eight minutes through the garden instead of the ensemble. Dry / wet goes from the untouched file, past the whole garden, to only what the plants make of it. Choose File as the recording length to process it to the end. The file never leaves your device.
 

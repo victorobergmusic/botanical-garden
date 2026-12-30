@@ -167,6 +167,69 @@ class Voice {
   }
 }
 
+// More instruments: kinds 5 to 12. How often each is picked when several play together: [share of the high notes, share of the low ones].
+const SHARE = { 0: [2, 1], 1: [2, 1], 2: [2, 0], 3: [1, 1], 5: [2, 1], 6: [2, 1], 7: [1, 1], 8: [1, 1], 9: [2, 1], 10: [1, 1], 11: [2, 1], 12: [1, 1] };
+// Some only sound right in their own octaves. The note keeps its name and moves there: [lowest, highest].
+const HOME = { 8: [52, 75], 9: [89, 100], 10: [91, 102], 11: [41, 57] };
+const home = (kind, midi) => { const h = HOME[kind]; if (h) { while (midi < h[0]) midi += 12; while (midi > h[1]) midi -= 12; } return midi; };
+const LEVEL = { 5: 0.45, 6: 1.1, 7: 1.15, 8: 0.5, 9: 0.6, 10: 0.2, 11: 0.75, 12: 0.42 };
+
+class Extra {
+  constructor(sr) { this.sr = sr; this.on = false; const a = () => new Float64Array(6); this.re = a(); this.im = a(); this.cr = a(); this.ci = a(); this.z = new Float64Array(4); }
+  // A ringing partial: frequency, strength, seconds to fall to 37%.
+  ring(k, f, amp, tau) { const w = TAU * f / this.sr, r = f < this.sr * 0.45 ? Math.exp(-1 / (tau * this.sr)) : 0; this.cr[k] = Math.cos(w) * r; this.ci[k] = Math.sin(w) * r; this.re[k] = r ? amp : 0; this.im[k] = 0; }
+  start(kind, f, vel, light, rnd) {
+    const sr = this.sr; this.on = true; this.kind = kind; this.t = 0; this.f = f; this.hard = vel; this.vel = vel * LEVEL[kind]; this.pan = 0.5 + (rnd() - 0.5) * 0.6;
+    this.n = 0; this.z.fill(0); this.env = 0; this.nz = 0; this.lp = 0; this.a = 0; this.b = 0; this.p1 = rnd(); this.p2 = rnd(); this.p3 = 0;
+    if (kind === 5) { this.ring(0, f, 1, 1.3 * Math.pow(330 / f, 0.25)); this.n = 1; this.att = 0.012; this.life = 7; }
+    else if (kind === 6 || kind === 7) {                      // two saws and a sine below, through a 24 dB ladder filter. Light 45 is the filter at 40%.
+      this.i1 = f * 1.0021 / sr; this.i2 = f * 0.9979 / sr; this.i3 = f * 0.5 / sr;
+      this.fc = 20 * Math.pow(1000, 0.4 + (light - 0.45) * (light < 0.45 ? 0.25 : 0.4)) * Math.pow(f / 220, 0.85); this.vel *= Math.pow(10, (0.45 - light) * 0.45); this.k = kind === 6 ? 1.5 : 0.8; this.g = 0;
+      this.dur = (1.2 + rnd() * 1.6) * sr; this.life = kind === 6 ? 6 : this.dur / sr + 5.5;
+    } else if (kind === 8) {                                  // crystal bowl: almost pure, two close modes that beat, a faint shimmer above
+      const beat = 0.5 + rnd() * 0.9; this.ring(0, f, 0.62, 4.2); this.ring(1, f + beat, 0.42, 3.8); this.ring(2, f * 2.79, 0.05 + light * 0.07, 1.5); this.ring(3, f * 2.79 + beat * 1.7, 0.03 + light * 0.05, 1.2); this.ring(4, f * 5.21, 0.01 + light * 0.03, 0.5);
+      this.n = 5; this.att = 0.16; this.life = 13;
+    } else if (kind === 9) {                                  // claves: one hard stick on another
+      const g = f * (1 + (rnd() - 0.5) * 0.008); this.ring(0, g, 1, 0.019 + light * 0.012); this.ring(1, g * 1.52, 0.2, 0.008); this.ring(2, g * 2.71, 0.1 + light * 0.2, 0.004); this.n = 3; this.att = 0.0004; this.nz = 0.5; this.nd = Math.exp(-1 / (0.0009 * sr)); this.nc = 0.5; this.life = 0.35;
+    } else if (kind === 10) {                                 // tingsha: two small cymbals, never quite in tune with each other
+      const beat = 3 + rnd() * 4; this.ring(0, f, 0.55, 2.6); this.ring(1, f + beat, 0.5, 2.4); this.ring(2, f * 2.32, 0.1 + light * 0.14, 1); this.ring(3, f * 2.32 + beat * 1.6, 0.08 + light * 0.12, 0.9); this.ring(4, f * 1.49, 0.05, 0.25);
+      this.n = 5; this.att = 0.0012; this.nz = 0.12; this.nd = Math.exp(-1 / (0.002 * sr)); this.nc = 0.6; this.life = 12;
+    } else if (kind === 11) { this.tau = 0.2 + light * 0.14; this.ring(0, f * 2.42, 0.16 + light * 0.16, 0.05); this.ring(1, f * 4.1, 0.08 * light, 0.02); this.n = 2; this.att = 0.0015; this.nz = 0.5; this.nd = Math.exp(-1 / (0.004 * sr)); this.nc = 0.08; this.life = 2.2; }
+    else { const w = TAU * (3600 + light * 1800 + rnd() * 500) / sr; this.c1 = 2 * 0.94 * Math.cos(w); this.c2 = -0.94 * 0.94; this.gap = 0.07 + rnd() * 0.05; this.life = 0.6; }  // seeds in a dry pod
+    this.life *= sr;
+  }
+  render(out, dl, dr, n, rnd) {
+    const { sr, kind, re, im, cr, ci, z } = this, pl = Math.cos(this.pan * 1.5708) * this.vel, pr = Math.sin(this.pan * 1.5708) * this.vel, fade = 0.25 * this.life, start = this.life - fade;
+    for (let i = 0; i < n; i++) {
+      const t = this.t++; let s = 0;
+      if (kind === 6 || kind === 7) {
+        if ((t & 15) === 0) {
+          const q = t / sr, open = kind === 6 ? (0.6 + 2 * this.hard) * Math.exp(-q / 0.24) : 1.1 * (1 - Math.exp(-q / 1.1)) - 0.5; this.g = Math.tan(Math.PI * Math.min(0.42, this.fc * Math.pow(2, open) / sr)); this.g /= 1 + this.g;
+        }
+        if (kind === 6) this.env = (t < 0.004 * sr ? t / (0.004 * sr) : 1) * Math.exp(-t / (0.85 * sr)); else this.env += ((t < this.dur ? 1 : 0) - this.env) / ((t < this.dur ? 0.45 : 0.75) * sr);
+        this.p1 += this.i1; if (this.p1 >= 1) this.p1 -= 1; this.p2 += this.i2; if (this.p2 >= 1) this.p2 -= 1; this.p3 += this.i3; if (this.p3 >= 1) this.p3 -= 1;
+        const x = (saw(this.p1, this.i1) + saw(this.p2, this.i2)) * 0.4 + Math.sin(TAU * this.p3) * (kind === 6 ? 0.2 : 0.08), G = this.g, H = 1 - G;
+        const S = H * (z[3] + G * (z[2] + G * (z[1] + G * z[0]))); let u = Math.tanh((x * (1 + this.k * 0.6) - this.k * S) / (1 + this.k * G * G * G * G));
+        for (let q = 0; q < 4; q++) { const v = (u - z[q]) * G; u = v + z[q]; z[q] = u + v; }
+        s = u * this.env;
+      } else if (kind === 12) {                               // each grain that hits the shell rings it once
+        const q = t / sr, e = 0.35 * Math.exp(-(((q - 0.02) / 0.014) ** 2)) + Math.exp(-(((q - 0.02 - this.gap) / 0.02) ** 2)) + 0.3 * (q > this.gap ? Math.exp(-(q - this.gap) / 0.05) : 0);
+        const y = (rnd() < 0.03 ? (rnd() * 2 - 1) * e : 0) + this.c1 * this.a + this.c2 * this.b; this.b = this.a; this.a = y; s = y;
+      } else {
+        for (let k = 0; k < this.n; k++) { const a = re[k], b = im[k]; re[k] = a * cr[k] - b * ci[k]; im[k] = a * ci[k] + b * cr[k]; s += im[k]; }
+        if (kind === 11) { this.p1 += this.f * (1 + 0.09 * Math.exp(-t / (0.018 * sr))) / sr; s += Math.sin(TAU * (this.p1 - this.p2)) * Math.exp(-t / (this.tau * sr)); }
+        s *= kind === 8 ? 1 - Math.exp(-t / (this.att * sr)) : Math.min(1, t / (this.att * sr));
+        if (this.nz > 1e-4) { this.nz *= this.nd; this.lp += this.nc * ((rnd() * 2 - 1) * this.nz - this.lp); s += this.lp; }
+      }
+      if (t > start) { const w = 1 - (t - start) / fade; s *= w > 0 ? w : 0; }
+      out[i] += s * this.vel; dl[i] += s * pl; dr[i] += s * pr;
+    }
+    if (this.t > this.life) this.on = false;
+  }
+}
+// A saw without the harsh edge of its jump (polyBLEP).
+function saw(p, d) { let y = 2 * p - 1; if (p < d) { const x = p / d; y -= x + x - x * x - 1; } else if (p > 1 - d) { const x = (p - 1) / d; y -= x * x + x + x + 1; } return y; }
+
 /* ---------- The engine ---------- */
 
 class GardenEngine {
@@ -187,7 +250,8 @@ class GardenEngine {
     this.voices = Array.from({ length: 9 }, () => new Voice(sr));
     this.pings = Array.from({ length: 10 }, () => ({ a: 0, b: 0, c1: 0, c2: 0, g: 0, pan: 0.5 }));
     this.mode = 0;                               // 0 instruments, 1 your own sound, 2 a file
-    this.sounds = new Map(); this.current = 0; this.added = [];   // your sounds, the one in the sampler, those in this patch
+    this.sounds = new Map(); this.current = 0; this.added = [];   // your sounds, the one in the sampler, those that play in Mixed
+    this.extras = Array.from({ length: 28 }, () => new Extra(sr)); this.players([0, 1, 2, 3]);
     this.wet = 1; this.dry = 0;
     this.svoices = Array.from({ length: 12 }, () => ({ on: false }));
     this.file = null; this.leafAt = 0; this.nextLeaf = 0;
@@ -263,14 +327,16 @@ class GardenEngine {
     const oct = Math.floor(deg / n), i = ((deg % n) + n) % n;
     return 48 + this.p.root + Math.round(this.p.register * 2) * 12 + oct * 12 + sc[i];
   }
+  // Which instruments play in Mixed.
+  players(kinds) { const a = kinds.filter(k => SHARE[k]).sort((x, y) => x - y), l = j => a.flatMap(k => Array(SHARE[k][j]).fill(k)); this.mixed = a; this.high = l(0); this.low = l(1); if (!this.low.length) this.low = this.high; }
   note(midi, vel, kind) {
-    let v = this.voices.find(x => !x.on);
-    if (!v) { v = this.voices.reduce((a, b) => (a.t > b.t ? a : b)); }
+    const old = a => a.find(x => !x.on) || a.reduce((a, b) => (a.t > b.t ? a : b));
     let k = kind == null ? (this.mode === 1 && this.sounds.has(this.current) ? 100 + this.current : this.p.voice) : kind;
-    if (k === 4 && this.added.length && this.rnd() < this.added.length / (this.added.length + 3)) k = 100 + this.added[Math.floor(this.rnd() * this.added.length)];
+    if (k === 4 && this.added.length && (!this.mixed.length || this.rnd() < this.added.length / (this.added.length + Math.max(3, this.mixed.length - 1)))) k = 100 + this.added[Math.floor(this.rnd() * this.added.length)];
     if (k >= 100) { if (this.sounds.has(k - 100)) { this.playSample(k - 100, midi, vel); return; } k = 4; }
-    if (k >= 4) k = midi < 55 ? [0, 1, 3][Math.floor(this.rnd() * 3)] : [0, 0, 1, 1, 2, 2, 3][Math.floor(this.rnd() * 7)];
-    v.start(k, 440 * Math.pow(2, (midi - 69) / 12), vel, this.p.light, this.rnd);
+    if (k === 4) { const l = midi < 55 ? this.low : this.high; if (!l.length) return; k = l[Math.floor(this.rnd() * l.length)]; }
+    if (k > 4) { midi = home(k, midi); old(this.extras).start(k, 440 * Math.pow(2, (midi - 69) / 12), vel, this.p.light, this.rnd); this.out.notes.push(midi, k); return; }
+    old(this.voices).start(k, 440 * Math.pow(2, (midi - 69) / 12), vel, this.p.light, this.rnd);
     this.out.notes.push(midi, k);
   }
   ping() {                                       // one bit of gravel
@@ -639,6 +705,7 @@ class GardenEngine {
 
     // The source
     for (const v of this.voices) if (v.on) v.render(src, dl, dr, n, r);
+    for (const v of this.extras) if (v.on) v.render(src, dl, dr, n, r);
     for (const q of this.pings) {
       if (!q.x && Math.abs(q.a) + Math.abs(q.b) < 1e-6) continue;
       const pl = 1 - q.pan * 0.8, pr = 0.2 + q.pan * 0.8;
@@ -900,7 +967,7 @@ class GardenEngine {
   }
   endRec() {
     const card = this.rec.len > 0; this.flushRec(); this.rec = null;
-    if (card) { this.playing = false; this.queue.length = 0; for (const v of this.voices) v.on = false; for (const v of this.svoices) v.on = false; for (const q of this.sines) q.on = false; }
+    if (card) { this.playing = false; this.queue.length = 0; for (const v of this.voices) v.on = false; for (const v of this.svoices) v.on = false; for (const v of this.extras) v.on = false; for (const q of this.sines) q.on = false; }
     if (this.recOut) this.recOut(null, null, true);
   }
 
@@ -918,7 +985,7 @@ class GardenEngine {
       case 'note': this.note(m.midi != null ? m.midi : this.degToMidi(m.deg), m.vel || 0.8); break;
       case 'mode': this.mode = m.mode; break;
       case 'sound': if (m.data) this.sounds.set(m.sound, { b: m.data, sr: m.sr, base: m.base, hold: m.hold }); else this.sounds.delete(m.sound); break;
-      case 'use': this.current = m.current; this.added = m.added.slice(); break;
+      case 'use': this.current = m.current; this.added = m.added.slice(); if (m.mixed) this.players(m.mixed); break;
       case 'file': this.file = m.l ? { l: m.l, r: m.r, n: m.l.length, gain: m.gain, i: 0, start: 0, loop: m.loop, along: m.along, to: -1, g: 0, hold: 0, done: false } : null; break;
       case 'fileset': if (this.file) Object.assign(this.file, m.values); break;
       case 'seek': if (this.file) { this.file.start = clamp(Math.floor(m.at * this.sr), 0, this.file.n - 1); this.seek(this.file.start); } break;

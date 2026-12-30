@@ -22,6 +22,9 @@ function noise(x, y) {
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const BLOOM = [RED, L2, YEL, VIO, L3, YEL, VIO];         // vine, bamboo, dandelion, water lily, fern, moss, orchid
 
+// How a leaf from each instrument looks: piano, string, kalimba, flute, yours, sine, analog, analog pad, bowl, claves, tingsha, log drum, rattle
+const LEAF = [[' {', '}', RED], [' <', '>', L3], [' (', ')', YEL], [' ~', '~', VIO], [' [', ']', RED], [' ', '', VIO], [' /', '|', YEL], [' /', '\\', YEL], [' ((', '))', VIO], [' |', '|', L3], [' *', '*', RED], [' #', '#', L3], [' :', ':', L3]];
+
 class Garden {
   constructor(canvas) {
     this.c = canvas; this.g = canvas.getContext('2d', { alpha: false });
@@ -98,7 +101,7 @@ class Garden {
     const v = clamp((78 - midi) / 30, -0.8, 0.8); this.leaves.push({ text: name, k: kind, t: this.flow, v: v * 0.8 + (hash(this.head, 5) - 0.5) * 0.2 }); if (this.leaves.length > 40) this.leaves.shift();
     if (Math.random() < 0.34 && this.wild.length < 90) for (let q = 0; q < 12; q++) {
       const i = Math.floor(Math.random() * this.cols), sd = Math.random() < 0.5 ? -1 : 1, j = Math.round(this.yc[i] + sd * (this.hw[i] + 2 + Math.random() * this.H * 0.3));
-      if (j > this.T + 1 && j < this.B - 1 && !this.wild.some(w => Math.abs(w.i - i) < 3 && Math.abs(w.j - j) < 2)) { this.wild.push({ i, j, t: this.t, c: [RED, L3, YEL, VIO][kind] || YEL, k: Math.floor(Math.random() * 4) }); break; }
+      if (j > this.T + 1 && j < this.B - 1 && !this.wild.some(w => Math.abs(w.i - i) < 3 && Math.abs(w.j - j) < 2)) { this.wild.push({ i, j, t: this.t, c: kind === 4 ? YEL : LEAF[kind][2], k: Math.floor(Math.random() * 4) }); break; }
     }
   }
   hit(id, w) { this.flash.set(id, Math.min(1.4, (this.flash.get(id) || 0) * 0.5 + 0.5 + w)); }
@@ -192,7 +195,7 @@ class Garden {
     for (const w of this.wild) { const g = this.t - w.t, s = [L2, L3, w.c][0]; this.put(w.i, w.j, g < 0.5 ? '.' : '|', s); if (g > 0.5) this.put(w.i, w.j - 1, g < 1.1 ? '.' : '*o@%'[w.k], w.c); if (g > 1.6 && w.k > 1) { this.put(w.i - 1, w.j - 1, '(', w.c); this.put(w.i + 1, w.j - 1, ')', w.c); } else if (g > 1.6) this.put(w.i + (w.i % 2 ? 1 : -1), w.j, ',', L2); }
 
     // leaves with note names, on their way downstream
-    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * this.hw[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = [' {', ' <', ' (', ' ~', ' ['][l.k] + l.text + ['}', '>', ')', '~', ']'][l.k] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], [RED, L3, YEL, VIO, RED][l.k]); }
+    for (const l of this.leaves) { const x = Math.floor((this.flow - l.t) * cps) - 3; if (x > C) continue; const m = clamp(x + 2, 0, C - 1), y = this.yc[m] + l.v * this.hw[m] + Math.sin(this.flow * 1.7 + l.t) * 0.35, t = LEAF[l.k][0] + l.text + LEAF[l.k][1] + ' '; for (let n = 0; n < t.length; n++) this.put(x + n, y, t[n], LEAF[l.k][2]); }
     this.leaves = this.leaves.filter(l => this.flow - l.t < SECS + 1);
 
     // plants: root in the water, stem on the bank
