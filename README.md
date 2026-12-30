@@ -26,6 +26,10 @@ The plants have their roots in the water. They drink a short cutting from the st
 - **Self-seeding** lets the garden plant and dig up by itself. Whatever you touch is left alone.
 - **New seed** gives a new key, tempo, ensemble and climate. The same number always gives the same starting point.
 
+## The order of the effects
+
+Stream speed, echo, mist, sway, autumn, volume. With *Mist last* on the Climate page, the reverb moves to the end, after sway and autumn, so dropouts ring out instead of cutting the tail.
+
 ## Your own sounds
 
 The Source page has three modes.

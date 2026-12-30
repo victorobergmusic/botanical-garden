@@ -316,8 +316,10 @@ function drawFile() {
 }
 
 /* ----- climate ----- */
-const meter = el('u');
-$('p-climate').append(el('h2', {}, 'Climate'), el('div', { class: 'meter', 'aria-hidden': 'true' }, meter), el('div', { class: 'grid2' }, ...['stream', 'cutting', 'growth', 'wind', 'cycle', 'echo', 'mist', 'sway', 'autumn', 'volume'].map(n => pSlider(n))));
+const meter = el('u'), mistBox = el('div', { class: 'order' });
+function paintMist() { const on = !!S.p.mistLast; mistBox.replaceChildren(el('button', { class: 'b', 'aria-pressed': on, onclick: () => { setP('mistLast', on ? 0 : 1); paintMist(); } }, 'Mist last'), el('small', {}, on ? 'Dropouts and skips ring out in the mist.' : 'Dropouts and skips cut the mist too.')); }
+paintMist();
+$('p-climate').append(el('h2', {}, 'Climate'), el('div', { class: 'meter', 'aria-hidden': 'true' }, meter), el('div', { class: 'grid2' }, ...['stream', 'cutting', 'growth', 'wind', 'cycle', 'echo', 'mist', 'sway', 'autumn', 'volume'].map(n => (n === 'mist' ? el('div', {}, pSlider(n), mistBox) : pSlider(n)))));
 
 /* ----- recording ----- */
 async function setFilm(v) {

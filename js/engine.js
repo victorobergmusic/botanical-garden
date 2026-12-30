@@ -12,6 +12,8 @@
  *                              │
  *        stream speed ─> echo ─> mist ─> sway ─> autumn ─> out
  *                              │
+ *        (mist can also be moved to the end, after autumn)
+ *                              │
  *        cycle: the output flows back up into the stream
  */
 (function (root) {
@@ -40,7 +42,7 @@ const DEFAULTS = {
   tempo: 76, root: 2, scale: 0, voice: 4,
   rain: 0.5, register: 0.45, light: 0.45, nature: 0.35, wander: 0.4, direct: 0.32,
   cutting: 0.4, growth: 0.4, wind: 0.4, stream: 1, cycle: 0.15, sway: 0.25, mist: 0.4,
-  echo: 0.3, autumn: 0.12, volume: 0.8, swing: 0.2, mix: 0.5,
+  echo: 0.3, autumn: 0.12, volume: 0.8, swing: 0.2, mix: 0.5, mistLast: 0,
 };
 
 function rngFrom(seed) {
@@ -222,7 +224,7 @@ class GardenEngine {
     this.hx = [0, 0]; this.hy = [0, 0]; this.sl = 0; this.sh = 0;
     this.hiss = 0; this.lev = 0;
 
-    this.sm = { direct: this.p.direct, cycle: this.p.cycle, sway: this.p.sway, mist: this.p.mist, echo: this.p.echo, volume: this.p.volume, autumn: this.p.autumn };
+    this.sm = { direct: this.p.direct, cycle: this.p.cycle, sway: this.p.sway, mist: this.p.mist, echo: this.p.echo, volume: this.p.volume, autumn: this.p.autumn, mistLast: this.p.mistLast };
 
     this.out = { env: [], notes: [], hits: [], dirty: true };
     this.colAcc = 0; this.colZ = 0; this.colN = 0; this.last = 0;
@@ -799,7 +801,7 @@ class GardenEngine {
       const el = (this.dprev[0] + (this.dcur[0] - this.dprev[0]) * this.dph) * sm.echo, er = (this.dprev[1] + (this.dcur[1] - this.dprev[1]) * this.dph) * sm.echo;
 
       // mist: the room
-      const pi = this.prei; const inn = this.pre[pi]; this.pre[pi] = (x + y + (el + er) * 0.8 + (sx + sy) * 1.1) * 0.35; this.prei = (pi + 1) % this.pre.length;
+      const pi = this.prei; const inn = this.pre[pi], last = sm.mistLast; let into = (x + y + (el + er) * 0.8 + (sx + sy) * 1.1) * 0.35; this.prei = (pi + 1) % this.pre.length;
       let sum = 0;
       for (let k = 0; k < 8; k++) {
         const q = F[k], v = q.b[q.i];
@@ -813,7 +815,7 @@ class GardenEngine {
         if (k & 1) wr += fo[k] * (k & 2 ? 1 : -1); else wl += fo[k] * (k & 2 ? 1 : -1);
       }
       const wet = sm.mist * 0.85;
-      let l = x + sx + el + wl * wet, rr = y + sy + er + wr * wet;
+      let l = x + sx + el + wl * wet * (1 - last), rr = y + sy + er + wr * wet * (1 - last);
       this.back[i] = (x + y) * 0.35 + (el + er) * 0.35 + (wl + wr) * wet * 0.25;
 
       // sway: wow and flutter, as on tape
@@ -836,6 +838,10 @@ class GardenEngine {
       } else { const q = this.ski % this.sklen; this.sk[0][q] = l; this.sk[1][q] = rr; this.ski++; }
       const nz = (r() - 0.5); this.hiss += 0.35 * (nz - this.hiss);
       const hs = this.hiss * slit * slit * 0.02 * this.gate; l += hs; rr -= hs * 0.6;
+
+      // Mist last: the room hears the dropouts and rings on through them. The pre-delay lets its input be written here.
+      if (last > 0.0001) { into += ((l + rr) * 0.35 - into) * last; l += wl * wet * last; rr += wr * wet * last; }
+      this.pre[pi] = into;
 
       // output stage
       const g = sm.volume * 3; l *= g; rr *= g;
