@@ -437,7 +437,7 @@ function frame(now) {
   requestAnimationFrame(frame); if (now - lastDraw < 30) return; lastDraw = now;
   garden.draw(now, { playing: live.playing, clk: live.clk, cycle: S.p.cycle, wind: S.p.wind, sway: S.p.sway, plants: live.plants, sel: live.sel, labels: S.page === 'garden', names: TYPES, touches: [...live.touches.values()] });
   if (recState && recState.ov) recState.ov.grab(ctx.currentTime - recState.at);
-  if (recState) { const s = recState.n / ctx.sampleRate; $('rec').textContent = recState.len ? `■ ${mmss(s)} / ${mmss(recState.len)}` : `■ ${mmss(s)}`; if (recState.video) video.frame(`botanical garden  seed ${String(S.seed).padStart(4, '0')}  ${mmss(s)}`); }
+  if (recState) { const s = recState.n / ctx.sampleRate; $('rec').textContent = recState.len ? `■ ${mmss(s)} / ${mmss(recState.len)}` : `■ ${mmss(s)}`; if (recState.video) video.frame(`seed ${String(S.seed).padStart(4, '0')}  ${mmss(s)}`); }
   if (S.page === 'source' && mic && $('mic')) { $('mic').style.width = clamp(Math.sqrt(mic.level) * 110, 0, 100) + '%'; $('mict').textContent = mic.stop ? `${mic.sec.toFixed(1)} of ${Ear.MAX_SECONDS} s` : ''; }
   if (S.page === 'source' && S.mode === 'file') drawFile();
   if (S.page === 'climate') { meter.style.width = clamp(live.level * 100, 0, 100) + '%'; live.level *= 0.94; }
